@@ -35,3 +35,9 @@ save_frames_printguard = 0.4
 save_frames_obico = 0.3
 max_saved_frames = 500
 log_every_s = 60
+
+[web]
+# Simple status page: live camera, scores, alerts, saved frames, log. No login, LAN only.
+enabled = true
+bind = "0.0.0.0"
+port = 8080

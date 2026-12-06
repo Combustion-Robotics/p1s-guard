@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>p1s-guard</title>
+<style>
+  :root { --bg:#111315; --panel:#1a1d20; --line:#2a2e33; --text:#e6e6e6; --dim:#8b9197;
+          --ok:#4caf7a; --warn:#e0a340; --bad:#e05a4f; --pg:#5aa9e6; --ob:#c58af0; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  .pill { padding:2px 10px; border-radius:99px; font-size:12px; font-weight:600; background:var(--line); }
+  .pill.ok { background:#1f3a2b; color:var(--ok); } .pill.warn { background:#3d311b; color:var(--warn); }
+  .pill.bad { background:#40201d; color:var(--bad); }
+  header .right { margin-left:auto; color:var(--dim); font-size:12px; }
+  main { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr); gap:16px; padding:16px 20px; max-width:1500px; margin:0 auto; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; min-width:0; }
+  section h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:0 0 10px; font-weight:600; }
+  .full { grid-column:1 / -1; }
+  #cam { width:100%; aspect-ratio:16/9; background:#000; border-radius:4px; display:block; object-fit:contain; }
+  table { width:100%; border-collapse:collapse; }
+  td { padding:4px 0; vertical-align:top; } td:first-child { color:var(--dim); width:42%; }
+  tr.group td { padding-top:12px; color:var(--text); font-weight:600; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--dim); }
+  .dot.ok { background:var(--ok); } .dot.bad { background:var(--bad); }
+  button { background:var(--line); color:var(--text); border:1px solid #3a3f45; border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; margin-top:12px; }
+  button:hover { background:#33383e; }
+  .chart { width:100%; height:110px; display:block; }
+  .legend { color:var(--dim); font-size:12px; margin:4px 0 12px; }
+  .legend b { font-weight:600; }
+  #alerts .a { border-left:3px solid var(--bad); padding:4px 10px; margin-bottom:8px; }
+  #alerts .a small { color:var(--dim); }
+  #frames { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px,1fr)); gap:10px; }
+  #frames a { color:var(--dim); text-decoration:none; font-size:12px; }
+  #frames img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:4px; display:block; margin-bottom:3px; background:#000; }
+  #logs { background:#0b0c0d; border-radius:4px; padding:10px; height:320px; overflow:auto; margin:0;
+          font:12px/1.5 ui-monospace, Consolas, monospace; white-space:pre-wrap; word-break:break-all; }
+  #logs .WARNING { color:var(--warn); } #logs .ERROR { color:var(--bad); }
+  #config { font:12px/1.5 ui-monospace, Consolas, monospace; white-space:pre-wrap; margin:0; color:var(--dim); }
+  .empty { color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>p1s-guard</h1>
+  <span id="mode" class="pill">loading</span>
+  <span id="alertpill" class="pill" hidden></span>
+  <span class="right" id="uptime"></span>
+</header>
+<main>
+  <section>
+    <h2>Camera</h2>
+    <img id="cam" alt="camera stream">
+  </section>
+
+  <section>
+    <h2>Status</h2>
+    <table id="status"></table>
+    <button id="test">Send test notification</button>
+    <span id="testmsg" class="empty"></span>
+  </section>
+
+  <section class="full">
+    <h2>Scores</h2>
+    <svg id="chart-pg" class="chart" preserveAspectRatio="none"></svg>
+    <div class="legend"><b style="color:var(--pg)">PrintGuard</b> per-frame P(failure) · dashed = alert threshold</div>
+    <svg id="chart-ob" class="chart" preserveAspectRatio="none"></svg>
+    <div class="legend"><b style="color:var(--ob)">Obico</b> smoothed score · dashed = 0.38 maybe / 0.78 definitely failing</div>
+  </section>
+
+  <section>
+    <h2>Alerts sent</h2>
+    <div id="alerts"></div>
+  </section>
+
+  <section>
+    <h2>Config <span style="text-transform:none;letter-spacing:0">(edit config.toml on the Pi, then restart the service)</span></h2>
+    <pre id="config"></pre>
+  </section>
+
+  <section class="full">
+    <h2>High-scoring frames <span style="text-transform:none;letter-spacing:0">(saved for tuning, newest first)</span></h2>
+    <div id="frames"></div>
+  </section>
+
+  <section class="full">
+    <h2>Log</h2>
+    <pre id="logs"></pre>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtTime = t => new Date(t * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit", second:"2-digit"});
+const pct = v => v == null ? "–" : (v * 100).toFixed(1) + "%";
+const num = v => v == null ? "–" : v.toFixed(2);
+const dur = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`; };
+const dot = ok => `<span class="dot ${ok ? "ok" : "bad"}"></span>`;
+
+// Camera: MJPEG stream, reconnect if it drops.
+function startCam() { $("cam").src = "/stream.mjpg?" + Date.now(); }
+$("cam").onerror = () => setTimeout(startCam, 3000);
+startCam();
+
+function chart(svg, points, max, lines, color) {
+  const W = 1000, H = 100;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  if (!points.length) {
+    svg.innerHTML = `<text x="${W/2}" y="${H/2}" fill="#8b9197" font-size="13" text-anchor="middle">no scores yet (frames are scored only while printing)</text>`;
+    return;
+  }
+  const y = v => H - Math.min(v, max) / max * (H - 4) - 2;
+  const x = i => points.length < 2 ? W : i / (points.length - 1) * W;
+  const grid = lines.map(v => `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#8b9197" stroke-dasharray="6 6" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("");
+  const path = points.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  svg.innerHTML = `<rect width="${W}" height="${H}" fill="#0b0c0d"/>${grid}<polyline points="${path}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+}
+
+async function status() {
+  let s;
+  try { s = await (await fetch("/api/status")).json(); }
+  catch { $("mode").textContent = "UI offline"; $("mode").className = "pill bad"; return; }
+  const p = s.printer;
+  $("mode").textContent = s.mode || "starting";
+  $("mode").className = "pill " + (s.mode === "watching" ? "ok" : s.mode && s.mode.startsWith("always") ? "warn" : "");
+  $("alertpill").hidden = !s.alerted;
+  $("alertpill").textContent = "failure alert sent this print";
+  $("alertpill").className = "pill bad";
+  $("uptime").textContent = `serial ${s.serial || "?"} · up ${dur(s.now - s.started)}`;
+
+  const rows = [
+    ["Printer", ""],
+    ["State", p ? esc(p.gcode_state) : "unknown"],
+    ["Job", p && p.job ? esc(p.job) : "–"],
+    ["Progress", p ? `${p.percent}% · layer ${p.layer}` : "–"],
+    ["Connections", ""],
+    ["Printer status (MQTT)", dot(s.mqtt_connected) + (s.mqtt_connected ? "connected" : "disconnected")],
+    ["Camera", dot(s.camera_connected) + (s.camera_connected ? `live · last frame ${s.camera_age}s ago` : "disconnected")],
+    ["Detection", ""],
+    ["Scoring now", s.scoring ? "yes" : "no"],
+    ["Frames scored this print", s.frames_scored ?? 0],
+    ["PrintGuard last", `${pct(s.pg)} · streak ${s.pg_streak ?? 0}/${s.pg_needed} at ≥ ${pct(s.pg_threshold)}`],
+    ["Obico last / smoothed", s.ob_enabled ? `${num(s.ob)} / ${num(s.ob_smoothed)}` + (s.in_print && s.ob_frames < s.ob_safe_frames ? ` · warm-up ${s.ob_frames}/${s.ob_safe_frames}` : "") : "disabled"],
+    ["Failure alert", s.alerted ? "sent (no more this print)" : s.in_print ? "armed" : "–"],
+  ];
+  $("status").innerHTML = rows.map(([k, v]) => v === "" ? `<tr class="group"><td colspan="2">${k}</td></tr>` : `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+
+  chart($("chart-pg"), s.history.map(h => h[1]), 1, [s.pg_threshold], "var(--pg)");
+  chart($("chart-ob"), s.history.map(h => h[2]).filter(v => v != null), Math.max(1, ...s.history.map(h => h[2] || 0)), [s.ob_low, s.ob_high], "var(--ob)");
+
+  $("alerts").innerHTML = s.alerts.length ? s.alerts.map(a =>
+    `<div class="a"><div>${esc(a.title)}${a.sent ? "" : " <b style='color:var(--bad)'>(send failed)</b>"}</div><small>${fmtTime(a.time)} · ${esc(a.message)}</small></div>`).join("")
+    : `<span class="empty">none since the service started</span>`;
+  if (!$("config").textContent && s.config) $("config").textContent = toToml(s.config);
+}
+
+function toToml(cfg) {
+  return Object.entries(cfg).map(([sec, vals]) => `[${sec}]\n` + Object.entries(vals).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join("\n")).join("\n\n");
+}
+
+async function logs() {
+  const box = $("logs"), atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  const lines = await (await fetch("/api/logs")).json();
+  box.innerHTML = lines.map(l => { const lvl = (l.split(" ")[2] || ""); return `<span class="${esc(lvl)}">${esc(l)}</span>`; }).join("\n");
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+async function frames() {
+  const list = await (await fetch("/api/frames")).json();
+  $("frames").innerHTML = list.length ? list.map(f =>
+    `<a href="/frames/${encodeURIComponent(f.name)}" target="_blank"><img loading="lazy" src="/frames/${encodeURIComponent(f.name)}" alt="">
+     ${fmtTime(f.time)} · PG ${pct(f.pg)}${f.ob != null ? " · Obico " + num(f.ob) : ""}</a>`).join("")
+    : `<span class="empty">none yet</span>`;
+}
+
+$("test").onclick = async () => {
+  $("testmsg").textContent = " sending…";
+  await fetch("/api/test-notify", {method: "POST"});
+  setTimeout(() => { $("testmsg").textContent = " sent; check your phone"; status(); }, 2500);
+};
+
+const loop = (fn, ms) => { const run = () => fn().catch(() => {}).finally(() => setTimeout(run, ms)); run(); };
+loop(status, 2000);
+loop(logs, 3000);
+loop(frames, 15000);
+</script>
+</body>
+</html>

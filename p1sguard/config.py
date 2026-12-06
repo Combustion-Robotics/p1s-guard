@@ -20,6 +20,7 @@ DEFAULTS = {
         "threads": 4,
     },
     "alerts": {"camera_offline_s": 300, "fallback_rearm_h": 6},
+    "web": {"enabled": True, "bind": "0.0.0.0", "port": 8080},
     "debug": {
         "save_frames_printguard": 0.4,
         "save_frames_obico": 0.3,
@@ -27,6 +28,14 @@ DEFAULTS = {
         "log_every_s": 60,
     },
 }
+
+
+def redacted(cfg: dict) -> dict:
+    """Config safe to show in the web UI (no access code, no ntfy token)."""
+    out = copy.deepcopy(cfg)
+    out["printer"]["access_code"] = "********" if out["printer"]["access_code"] else ""
+    out["ntfy"]["token"] = "********" if out["ntfy"]["token"] else ""
+    return out
 
 
 def load(path: Path) -> dict:

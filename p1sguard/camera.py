@@ -92,6 +92,10 @@ class Camera(threading.Thread):
             time.sleep(backoff)
             backoff = min(backoff * 2, 60)
 
+    def latest(self) -> bytes | None:
+        with self._cond:
+            return self._jpg
+
     def wait_frame(self, after_seq: int, timeout: float) -> tuple[int, bytes] | None:
         """Returns (seq, jpeg) for a frame newer than after_seq, or None on timeout."""
         with self._cond:

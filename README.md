@@ -3,7 +3,9 @@
 Watches a Bambu Lab P1S chamber camera from a Raspberry Pi 5, runs two local
 print-failure models on every frame, and sends one push notification (with the
 snapshot) to your phone through [ntfy](https://ntfy.sh) when a print looks failed.
-Nothing else: no web UI, no printer control, no cloud inference.
+A small status page at `http://<pi>:8080/` shows the live camera, printer and
+detector status, score history, alerts sent, saved high-scoring frames and the log.
+No printer control, no cloud inference.
 
 ## How it works
 
@@ -43,6 +45,13 @@ On your phone, install the ntfy app and subscribe to the topic in `config.toml`
 .venv/bin/python -m p1sguard test-notify   # should arrive with a camera snapshot
 journalctl --user-unit p1s-guard -f        # live log
 ```
+
+## Web UI
+
+`http://<pi-ip>:8080/`: live camera, printer/connection status, both models' latest
+scores and history, alerts sent, the saved high-scoring frames, the log, the active
+config (access code hidden) and a "send test notification" button. There is no login,
+so keep it on your LAN (set `[web] enabled = false` to turn it off).
 
 ## Commands
 

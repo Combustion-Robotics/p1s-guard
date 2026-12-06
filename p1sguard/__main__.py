@@ -22,6 +22,8 @@ from .camera import Camera, grab_frame
 from .detectors import ObicoModel, ObicoRule, PrintGuardModel, PrintGuardRule, crop
 from .notify import Ntfy
 from .printer import Printer, read_serial
+from . import web
+from .web import Shared
 
 log = logging.getLogger("p1sguard")
 
@@ -51,8 +53,8 @@ def save_frame(jpg: bytes, pg: float, ob: float | None, limit: int):
         old.unlink(missing_ok=True)
 
 
-def run(cfg):
-    p, d, a, dbg = cfg["printer"], cfg["detection"], cfg["alerts"], cfg["debug"]
+def run(cfg, logbuf=None):
+    p, d, a, dbg, w = cfg["printer"], cfg["detection"], cfg["alerts"], cfg["debug"], cfg["web"]
     serial = p["serial"] or read_serial(p["ip"])
     log.info("printer %s serial %s", p["ip"], serial)
     notifier = Ntfy(**cfg["ntfy"])
@@ -65,6 +67,29 @@ def run(cfg):
     printer = Printer(p["ip"], p["access_code"], serial)
     printer.start()
 
+    shared = Shared()
+    shared.update(
+        serial=serial,
+        printer_ip=p["ip"],
+        config=C.redacted(cfg),
+        pg_threshold=d["printguard_threshold"],
+        pg_needed=d["printguard_consecutive"],
+        ob_enabled=ob is not None,
+        ob_low=ObicoRule.THRESHOLD_LOW,
+        ob_high=ObicoRule.THRESHOLD_HIGH,
+        ob_safe_frames=ObicoRule.INIT_SAFE_FRAME_NUM,
+    )
+
+    def alert(title, message, jpg=None, **kw):
+        sent = notifier.send(title, message, jpg=jpg, **kw)
+        shared.add_alert(title, message, sent)
+
+    def send_test():
+        alert("p1s-guard test", "Test from the web UI. If you see a camera snapshot, alerts work.", jpg=camera.latest(), priority="default", tags="white_check_mark")
+
+    if w["enabled"]:
+        web.start(w["bind"], w["port"], shared, camera, logbuf or web.LogBuffer(), C.DATA_DIR / "frames", send_test)
+
     started = time.monotonic()
     seq = 0
     in_print = False  # inside a print job (by printer status, or fallback mode)
@@ -73,15 +98,17 @@ def run(cfg):
     alerted_at = 0.0
     last_obico = 0.0
     fallback = False
+    frames_scored = 0
     status_seen_at = time.monotonic()
     window = {"frames": 0, "pg_max": 0.0, "ob_max": 0.0, "since": time.monotonic()}
 
     def new_print(reason):
-        nonlocal in_print, print_started_at, alerted, camera_alerted
-        in_print, print_started_at, alerted, camera_alerted = True, time.monotonic(), False, False
+        nonlocal in_print, print_started_at, alerted, camera_alerted, frames_scored
+        in_print, print_started_at, alerted, camera_alerted, frames_scored = True, time.monotonic(), False, False, 0
         pg_rule.reset()
         if ob_rule:
             ob_rule.reset()
+        shared.update(pg=None, ob=None, ob_smoothed=None, print_started=time.time())
         log.info("monitoring started: %s", reason)
 
     while True:
@@ -114,14 +141,32 @@ def run(cfg):
                 new_print("always-on fallback re-armed")
             scoring = fallback
 
+        if fallback:
+            mode = "always-on (no printer status)"
+        elif scoring:
+            mode = "watching"
+        elif in_print:
+            mode = "waiting for layer 1" if st and st["gcode_state"] != "PAUSE" else "paused"
+        elif st is None:
+            mode = "connecting"
+        else:
+            mode = "idle"
+        shared.update(
+            mode=mode, printer=st, mqtt_connected=printer.connected,
+            camera_connected=camera.connected,
+            camera_age=None if not camera.last_frame_at else round(now - camera.last_frame_at, 1),
+            in_print=in_print, scoring=scoring, alerted=alerted, camera_alerted=camera_alerted,
+            frames_scored=frames_scored, ob_frames=ob_rule.frames if ob_rule else 0,
+        )
+
         # --- camera health -----------------------------------------------------------
         if in_print and not camera_alerted:
             silent = now - max(camera.last_frame_at, print_started_at)
             if silent > a["camera_offline_s"]:
                 camera_alerted = True
-                notifier.send("P1S camera offline", f"No camera frames for {int(silent // 60)} min during a print. Failure detection is not running.", priority="high", tags="no_entry_sign")
+                alert("P1S camera offline", f"No camera frames for {int(silent // 60)} min during a print. Failure detection is not running.", priority="high", tags="no_entry_sign")
 
-        got = camera.wait_frame(seq, timeout=5)
+        got = camera.wait_frame(seq, timeout=2)
         if got is None:
             continue
         seq, jpg = got
@@ -141,7 +186,11 @@ def run(cfg):
             last_obico = time.monotonic()
             ob_score = ob.score(img)
             ob_fire = ob_rule.update(ob_score)
+        frames_scored += 1
         log.debug("pg=%.3f streak=%d ob=%s", pg_score, pg_rule.streak, "-" if ob_score is None else f"{ob_score:.3f}/{ob_rule.adjusted:.3f}")
+        shared.add_score(pg_score, ob_rule.adjusted if ob_rule and ob_rule.frames else None)
+        shared.update(pg=pg_score, pg_streak=pg_rule.streak, last_scored=time.time(),
+                      **({"ob": ob_score, "ob_smoothed": ob_rule.adjusted} if ob_score is not None else {}))
 
         window["frames"] += 1
         window["pg_max"] = max(window["pg_max"], pg_score)
@@ -164,7 +213,7 @@ def run(cfg):
                 who.append(f"Obico {ob_rule.adjusted:.2f} (smoothed)")
             job = f"{st['job'] or 'Print'} at {st['percent']}%, layer {st['layer']}. " if st else ""
             log.warning("FAILURE DETECTED: %s", ", ".join(who))
-            notifier.send("Possible print failure", job + "Detected by " + " and ".join(who) + ". No more alerts this print.", jpg=jpg)
+            alert("Possible print failure", job + "Detected by " + " and ".join(who) + ". No more alerts this print.", jpg=jpg)
 
 
 def check(cfg):
@@ -222,12 +271,15 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logbuf = web.LogBuffer()
+    logbuf.setLevel(logging.INFO)
+    logging.getLogger().addHandler(logbuf)
     logging.getLogger("PIL").setLevel(logging.WARNING)
     cfg = C.load(args.config)
     cmd = args.cmd or "run"
 
     if cmd == "run":
-        run(cfg)
+        run(cfg, logbuf)
     elif cmd == "check":
         return check(cfg)
     elif cmd == "snapshot":
