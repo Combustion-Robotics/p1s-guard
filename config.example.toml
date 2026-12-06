@@ -15,11 +15,16 @@ token = ""                # only for a protected/self-hosted ntfy server
 # Use `python -m p1sguard snapshot` to look at the view first.
 crop = []
 # PrintGuard: alert when this many frames in a row score >= threshold.
-# PrintGuard's own default is 0.75 x 3; these are more aggressive.
-printguard_threshold = 0.6
+printguard_threshold = 0.85
 printguard_consecutive = 2
-# Obico: run every N seconds (it takes ~1 s per frame on a Pi 5).
-obico_enabled = true
+# Blur (px at 720p) before scoring. Removes the sparkle of textured/glitter plates,
+# which the model otherwise reads as failure (clean frames up to 0.93 unblurred,
+# 0.74 at 3.5). Above ~4.5 real tangles start to vanish. 0 = off.
+printguard_blur_px = 3.5
+# Obico's detector scored 0.00 on every P1S frame, including an obvious tangle:
+# it does not suit this camera's wide-angle close-up view. Off by default.
+obico_enabled = false
+# Obico: run every N seconds (it takes ~0.5 s per frame on a Pi 5).
 obico_interval_s = 5.0
 # Obico sensitivity multiplier (1.0 = Obico default; higher = more alerts).
 obico_sensitivity = 1.2

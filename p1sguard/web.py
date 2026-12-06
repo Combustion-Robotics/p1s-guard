@@ -137,8 +137,16 @@ def start(bind: str, port: int, shared: Shared, camera, logbuf: LogBuffer, frame
             except (BrokenPipeError, ConnectionResetError, socket.timeout, OSError):
                 pass
 
-    server = ThreadingHTTPServer((bind, port), Handler)
-    server.daemon_threads = True
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+
+        def handle_error(self, request, client_address):
+            # Browsers drop connections (tab closed, image cancelled); not worth a traceback.
+            import sys
+            if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, socket.timeout)):
+                super().handle_error(request, client_address)
+
+    server = Server((bind, port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True, name="web").start()
     log.info("web UI listening on http://%s:%d/", socket.gethostname() if bind in ("", "0.0.0.0") else bind, port)
     return server

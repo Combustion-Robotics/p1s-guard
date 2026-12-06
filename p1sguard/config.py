@@ -12,9 +12,10 @@ DEFAULTS = {
     "ntfy": {"server": "https://ntfy.sh", "topic": "", "token": ""},
     "detection": {
         "crop": [],
-        "printguard_threshold": 0.6,
+        "printguard_threshold": 0.85,
         "printguard_consecutive": 2,
-        "obico_enabled": True,
+        "printguard_blur_px": 3.5,
+        "obico_enabled": False,
         "obico_interval_s": 5.0,
         "obico_sensitivity": 1.2,
         "threads": 4,

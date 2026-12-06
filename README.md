@@ -16,12 +16,25 @@ No printer control, no cloud inference.
   If status is unavailable for 90 s it falls back to scoring continuously.
 - **Detectors** (either one can trigger the alert):
   - [PrintGuard](https://github.com/oliverbravery/PrintGuard) *Standard* (ConvNeXt-Atto
-    classifier, 13 MB, ~25 ms/frame). The frame is scored as two overlapping 720x720
-    squares; the alert fires after `printguard_consecutive` frames in a row reach
-    `printguard_threshold`.
+    classifier, 13 MB, ~120 ms/frame on a Pi 5). The frame is blurred slightly
+    (`printguard_blur_px`), then scored as two overlapping 720x720 squares; the alert
+    fires after `printguard_consecutive` frames in a row reach `printguard_threshold`.
   - [Obico](https://github.com/TheSpaghettiDetective/obico-server) first-gen detector
-    (YOLOv2, 193 MB, ~1 s/frame on a Pi 5) every `obico_interval_s`, with Obico's own
+    (YOLOv2, 193 MB, ~0.5 s/frame on a Pi 5) every `obico_interval_s`, with Obico's own
     smoothing (EWM plus a long-term per-camera baseline kept in `data/obico_baseline.json`).
+    **Off by default**: on the P1S chamber camera it scored 0.00 on every frame of a real
+    print, including an obvious filament tangle. Its training views (front-facing webcams)
+    don't match this wide-angle close-up.
+
+### Why the blur
+
+On a P1S the bed sits right under the camera early in a print and fills most of the
+frame. PrintGuard reads the sparkle of a textured/glitter PEI plate as failure: on a
+clean print it scored up to 0.93 per frame (and alerted at the old 0.6 threshold),
+while a real tangle scored 0.99. With a 3.5 px blur (at 720p) the clean maximum
+dropped to 0.74 while tangles and spaghetti stayed at 0.93-0.99. Above about 4.5 px
+real tangles start disappearing, so don't push it further. Measured on one print
+and one staged tangle, so treat it as a starting point.
 - **Alerts**: at most one failure alert per print, plus one alert if the camera goes
   silent for 5 minutes during a print.
 
@@ -69,10 +82,12 @@ Every frame scoring above `save_frames_*` during a print is saved to `data/frame
 with both scores in the filename, and the log prints a per-minute summary. After a
 few prints:
 
-- **False alarms**: look at what scored high. Raise `printguard_threshold` (PrintGuard's
-  default is 0.75) or `printguard_consecutive` (default 3), or lower `obico_sensitivity`
-  (1.0 = Obico default). Restricting `crop` to the build plate also helps.
-- **Missed failures**: do the reverse.
+- **False alarms**: look at what scored high. Raise `printguard_threshold` or
+  `printguard_consecutive` first; `printguard_blur_px` 4 is the most blur that still kept
+  the test tangle (0.98).
+- **Missed failures**: lower `printguard_threshold`, or reduce the blur.
+- `python -m p1sguard score data/frames/*.jpg` re-scores saved frames with the current
+  config, so you can try settings against past prints before restarting.
 
 `systemctl --user restart p1s-guard` after editing `config.toml`.
 

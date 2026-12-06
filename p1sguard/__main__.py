@@ -33,7 +33,7 @@ STATUS_GRACE_S = 90  # how long without printer status before falling back to al
 
 def load_models(cfg):
     d = cfg["detection"]
-    pg = PrintGuardModel(C.PRINTGUARD_DIR, d["threads"])
+    pg = PrintGuardModel(C.PRINTGUARD_DIR, d["threads"], d["printguard_blur_px"])
     ob = None
     if d["obico_enabled"]:
         if C.OBICO_MODEL.exists():

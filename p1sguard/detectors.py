@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
-from PIL import Image
+from PIL import Image, ImageFilter
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +57,12 @@ def square_tiles(img: Image.Image, min_overlap: float = 0.2) -> list[Image.Image
 
 
 class PrintGuardModel:
-    def __init__(self, model_dir: Path, threads: int = 4):
+    def __init__(self, model_dir: Path, threads: int = 4, blur_px: float = 0.0):
+        # Gaussian blur radius in pixels at 720p, applied before scoring. On the P1S the
+        # bed fills the frame early in a print and a textured/glitter plate's sparkle
+        # reads as "failure" to the model; a few pixels of blur removes the sparkle while
+        # filament strands survive. Scaled with frame height so crops/other sizes match.
+        self.blur_px = blur_px
         meta = json.loads((model_dir / "metadata.json").read_text())
         if meta.get("output") != "probability":
             raise ValueError(f"{model_dir}: only probability-output PrintGuard models are supported")
@@ -87,6 +92,8 @@ class PrintGuardModel:
 
     def score(self, img: Image.Image) -> float:
         """Highest P(failure) over the frame's squares. Calibration is baked into the graph."""
+        if self.blur_px > 0:
+            img = img.filter(ImageFilter.GaussianBlur(self.blur_px * img.height / 720))
         return max(
             float(self.session.run(["prob"], {self.input: self._tensor(t)})[0].reshape(-1)[0])
             for t in square_tiles(img)
