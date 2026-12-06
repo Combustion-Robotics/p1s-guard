@@ -18,9 +18,10 @@ crop = []
 printguard_threshold = 0.85
 printguard_consecutive = 2
 # Blur (px at 720p) before scoring. Removes the sparkle of textured/glitter plates,
-# which the model otherwise reads as failure (clean frames up to 0.93 unblurred,
-# 0.74 at 3.5). Above ~4.5 real tangles start to vanish. 0 = off.
-printguard_blur_px = 3.5
+# which the model otherwise reads as failure. Too much blur hides small failures:
+# at 3.5 a filament coil on the bed dropped from 0.96 to 0.75 and never alerted.
+# 2.5 with threshold 0.85 x2 caught every staged failure with no false alarms. 0 = off.
+printguard_blur_px = 2.5
 # Obico's detector scored 0.00 on every P1S frame, including an obvious tangle:
 # it does not suit this camera's wide-angle close-up view. Off by default.
 obico_enabled = false

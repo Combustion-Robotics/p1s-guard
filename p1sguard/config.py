@@ -14,7 +14,7 @@ DEFAULTS = {
         "crop": [],
         "printguard_threshold": 0.85,
         "printguard_consecutive": 2,
-        "printguard_blur_px": 3.5,
+        "printguard_blur_px": 2.5,
         "obico_enabled": False,
         "obico_interval_s": 5.0,
         "obico_sensitivity": 1.2,

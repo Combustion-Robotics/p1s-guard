@@ -31,10 +31,12 @@ No printer control, no cloud inference.
 On a P1S the bed sits right under the camera early in a print and fills most of the
 frame. PrintGuard reads the sparkle of a textured/glitter PEI plate as failure: on a
 clean print it scored up to 0.93 per frame (and alerted at the old 0.6 threshold),
-while a real tangle scored 0.99. With a 3.5 px blur (at 720p) the clean maximum
-dropped to 0.74 while tangles and spaghetti stayed at 0.93-0.99. Above about 4.5 px
-real tangles start disappearing, so don't push it further. Measured on one print
-and one staged tangle, so treat it as a starting point.
+while a real tangle scored 0.99. Blur (at 720p) suppresses the sparkle, but it also
+hides small failures: at 3.5 px a filament coil dropped on the bed fell from 0.96 to
+0.75 and never alerted. At 2.5 px with threshold 0.85 and 2 frames in a row, replaying
+474 clean frames gave no alerts while both staged failures (a large tangle and a
+small coil) alerted. Measured on one print and a few staged failures, so treat it as
+a starting point.
 - **Alerts**: at most one failure alert per print, plus one alert if the camera goes
   silent for 5 minutes during a print.
 
@@ -84,8 +86,8 @@ with both scores in the filename, and the log prints a per-minute summary. After
 few prints:
 
 - **False alarms**: look at what scored high. Raise `printguard_threshold` or
-  `printguard_consecutive` first; `printguard_blur_px` 4 is the most blur that still kept
-  the test tangle (0.98).
+  `printguard_consecutive` first; more `printguard_blur_px` also helps but hides small
+  failures (a coil was missed at 3.5).
 - **Missed failures**: lower `printguard_threshold`, or reduce the blur.
 - `python -m p1sguard score data/frames/*.jpg` re-scores saved frames with the current
   config, so you can try settings against past prints before restarting.
