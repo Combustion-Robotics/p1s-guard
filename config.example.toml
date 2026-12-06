@@ -1,0 +1,37 @@
+# Copy to config.toml (install.sh does this) and fill in. config.toml is git-ignored.
+
+[printer]
+ip = "192.168.0.140"
+access_code = ""          # Printer screen: Settings > WLAN/Network > Access Code
+serial = ""               # leave empty: read from the printer's certificate
+
+[ntfy]
+server = "https://ntfy.sh"
+topic = ""                # long random string; subscribe to it in the ntfy app
+token = ""                # only for a protected/self-hosted ntfy server
+
+[detection]
+# Region to analyse as [x, y, w, h] fractions of the 1280x720 frame. [] = whole frame.
+# Use `python -m p1sguard snapshot` to look at the view first.
+crop = []
+# PrintGuard: alert when this many frames in a row score >= threshold.
+# PrintGuard's own default is 0.75 x 3; these are more aggressive.
+printguard_threshold = 0.6
+printguard_consecutive = 2
+# Obico: run every N seconds (it takes ~1 s per frame on a Pi 5).
+obico_enabled = true
+obico_interval_s = 5.0
+# Obico sensitivity multiplier (1.0 = Obico default; higher = more alerts).
+obico_sensitivity = 1.2
+threads = 4
+
+[alerts]
+camera_offline_s = 300    # one alert if the camera is silent this long during a print
+fallback_rearm_h = 6      # only used if printer status is unavailable (always-on mode)
+
+[debug]
+# Frames scoring at or above these are saved to data/frames/ for tuning.
+save_frames_printguard = 0.4
+save_frames_obico = 0.3
+max_saved_frames = 500
+log_every_s = 60

@@ -1,0 +1,7 @@
+config.toml
+data/
+.venv/
+__pycache__/
+*.pyc
+models/obico/model.onnx
+snapshot.jpg
