@@ -76,7 +76,7 @@ def list_frames(frames_dir: Path, limit: int = 60) -> list[dict]:
     return out
 
 
-def start(bind: str, port: int, shared: Shared, camera, logbuf: LogBuffer, frames_dir: Path, send_test):
+def start(bind: str, port: int, shared: Shared, camera, logbuf: LogBuffer, frames_dir: Path, send_test, rearm):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):  # keep the journal clean
             pass
@@ -116,6 +116,9 @@ def start(bind: str, port: int, shared: Shared, camera, logbuf: LogBuffer, frame
         def do_POST(self):
             if self.path == "/api/test-notify":
                 threading.Thread(target=send_test, daemon=True, name="test-notify").start()
+                return self._json({"ok": True})
+            if self.path == "/api/rearm":
+                rearm()
                 return self._json({"ok": True})
             self.send_error(404)
 

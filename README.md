@@ -63,7 +63,8 @@ journalctl --user-unit p1s-guard -f        # live log
 
 `http://<pi-ip>:8080/`: live camera, printer/connection status, both models' latest
 scores and history, alerts sent, the saved high-scoring frames, the log, the active
-config (access code hidden) and a "send test notification" button. There is no login,
+config (access code hidden), a "send test notification" button, and a "Re-arm alerts"
+button that appears after an alert so the same print can alert again. There is no login,
 so keep it on your LAN (set `[web] enabled = false` to turn it off).
 
 ## Commands

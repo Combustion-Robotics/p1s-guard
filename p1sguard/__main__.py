@@ -11,6 +11,7 @@ import argparse
 import io
 import logging
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -87,8 +88,9 @@ def run(cfg, logbuf=None):
     def send_test():
         alert("p1s-guard test", "Test from the web UI. If you see a camera snapshot, alerts work.", jpg=camera.latest(), priority="default", tags="white_check_mark")
 
+    rearm_requested = threading.Event()
     if w["enabled"]:
-        web.start(w["bind"], w["port"], shared, camera, logbuf or web.LogBuffer(), C.DATA_DIR / "frames", send_test)
+        web.start(w["bind"], w["port"], shared, camera, logbuf or web.LogBuffer(), C.DATA_DIR / "frames", send_test, rearm_requested.set)
 
     started = time.monotonic()
     seq = 0
@@ -113,6 +115,11 @@ def run(cfg, logbuf=None):
 
     while True:
         now = time.monotonic()
+        if rearm_requested.is_set():
+            rearm_requested.clear()
+            alerted = camera_alerted = False
+            pg_rule.reset()  # need a fresh streak; Obico's smoothing is kept (no new warm-up)
+            log.info("alerts re-armed from the web UI")
         printer.maybe_pushall()
         st = printer.status()
 
