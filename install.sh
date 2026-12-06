@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs p1s-guard on a Raspberry Pi (64-bit Pi OS): venv, Obico model, config, systemd service.
-# Re-run safely at any time; it never overwrites an existing config.toml.
+# Installs p1s-guard on a Raspberry Pi (64-bit Pi OS): venv, Obico model, config, and a
+# user-level systemd service (no root needed). Re-run safely at any time; it never
+# overwrites an existing config.toml.
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$PWD"
@@ -9,7 +10,8 @@ OBICO_URL="https://github.com/TheSpaghettiDetective/obico-server/releases/downlo
 OBICO_SHA="0a6ebd8e30dbf6a450c50f9c0a5406f04ba7eb1c99fd5996e888c78bb383b9aa"
 
 if ! python3 -c 'import venv, ensurepip' 2>/dev/null; then
-  sudo apt-get update && sudo apt-get install -y python3-venv
+  echo "python3-venv is missing: run 'sudo apt-get install -y python3-venv' and re-run." >&2
+  exit 1
 fi
 
 echo "==> Python environment"
@@ -33,15 +35,17 @@ if [ ! -f config.toml ]; then
   echo "Fill in printer.access_code (and ip if different), then re-run this script."
 fi
 
-echo "==> systemd service"
-sudo tee /etc/systemd/system/p1s-guard.service >/dev/null <<EOF
+echo "==> systemd user service"
+# Linger lets the user's services start at boot without anyone logging in.
+loginctl enable-linger "$(id -un)"
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/p1s-guard.service <<EOF
 [Unit]
 Description=P1S print failure detector
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=$(id -un)
 WorkingDirectory=$ROOT
 ExecStart=$ROOT/.venv/bin/python -m p1sguard run
 Restart=always
@@ -49,15 +53,15 @@ RestartSec=15
 Environment=PYTHONUNBUFFERED=1
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
 EOF
-sudo systemctl daemon-reload
+systemctl --user daemon-reload
 
 if grep -q '^access_code = ""' config.toml; then
   echo "Service installed but NOT started: set printer.access_code in config.toml first."
   exit 0
 fi
 .venv/bin/python -m p1sguard check || echo "(check reported problems; see above)"
-sudo systemctl enable --now p1s-guard
-sudo systemctl restart p1s-guard
-echo "Running. Logs: journalctl -u p1s-guard -f"
+systemctl --user enable p1s-guard
+systemctl --user restart p1s-guard
+echo "Running. Logs: journalctl --user -u p1s-guard -f"

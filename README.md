@@ -41,7 +41,7 @@ On your phone, install the ntfy app and subscribe to the topic in `config.toml`
 
 ```bash
 .venv/bin/python -m p1sguard test-notify   # should arrive with a camera snapshot
-journalctl -u p1s-guard -f                 # live log
+journalctl --user -u p1s-guard -f          # live log
 ```
 
 ## Commands
@@ -65,7 +65,7 @@ few prints:
   (1.0 = Obico default). Restricting `crop` to the build plate also helps.
 - **Missed failures**: do the reverse.
 
-`sudo systemctl restart p1s-guard` after editing `config.toml`.
+`systemctl --user restart p1s-guard` after editing `config.toml`.
 
 ## Licence and credits
 
