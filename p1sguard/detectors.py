@@ -188,6 +188,11 @@ class ObicoRule:
     THRESHOLD_HIGH = 0.78
     INIT_SAFE_FRAME_NUM = 30
     ROLLING_MEAN_SHORT_MULTIPLE = 3.8
+    # Deviation from Obico: the baseline starts as if it had already seen this many
+    # clean (p=0) frames. Obico's printers have months of history; with an empty
+    # baseline the first failure on a fresh install just becomes the new "normal"
+    # and never alerts. 360 frames = 30 min at the default 5 s interval.
+    BASELINE_PRIOR_FRAMES = 360
 
     def __init__(self, sensitivity: float, state_file: Path):
         self.sensitivity, self.state_file = sensitivity, state_file
@@ -211,7 +216,9 @@ class ObicoRule:
         self.lifetime_frames += 1
         self.ewm_mean = p * alpha + self.ewm_mean * (1 - alpha)
         self.rolling_mean_short = self._rolling(p, self.rolling_mean_short, self.frames, self.ROLLING_WIN_SHORT)
-        self.rolling_mean_long = self._rolling(p, self.rolling_mean_long, self.lifetime_frames, self.ROLLING_WIN_LONG)
+        self.rolling_mean_long = self._rolling(
+            p, self.rolling_mean_long, self.lifetime_frames + self.BASELINE_PRIOR_FRAMES, self.ROLLING_WIN_LONG
+        )
         if self.lifetime_frames % 20 == 0:
             self.save()
         return self.failing()

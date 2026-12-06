@@ -41,7 +41,7 @@ On your phone, install the ntfy app and subscribe to the topic in `config.toml`
 
 ```bash
 .venv/bin/python -m p1sguard test-notify   # should arrive with a camera snapshot
-journalctl --user -u p1s-guard -f          # live log
+journalctl --user-unit p1s-guard -f        # live log
 ```
 
 ## Commands

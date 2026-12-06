@@ -44,7 +44,7 @@ def load_models(cfg):
 def save_frame(jpg: bytes, pg: float, ob: float | None, limit: int):
     hits = C.DATA_DIR / "frames"
     hits.mkdir(parents=True, exist_ok=True)
-    name = datetime.now().strftime("%Y%m%d-%H%M%S") + f"_pg{pg:.2f}" + ("" if ob is None else f"_ob{ob:.2f}") + ".jpg"
+    name = datetime.now().strftime("%Y%m%d-%H%M%S.%f")[:-3] + f"_pg{pg:.2f}" + ("" if ob is None else f"_ob{ob:.2f}") + ".jpg"
     (hits / name).write_bytes(jpg)
     files = sorted(hits.glob("*.jpg"))
     for old in files[: max(0, len(files) - limit)]:

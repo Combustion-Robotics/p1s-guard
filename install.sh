@@ -20,8 +20,8 @@ echo "==> Python environment"
 .venv/bin/pip install --quiet -r requirements.txt
 
 echo "==> Obico model"
-if ! echo "$OBICO_SHA  models/obico/model.onnx" | sha256sum -c --quiet 2>/dev/null; then
-  curl -fL --retry 3 -o models/obico/model.onnx.part "$OBICO_URL"
+if ! echo "$OBICO_SHA  models/obico/model.onnx" | sha256sum -c --status 2>/dev/null; then
+  curl -fsSL --retry 3 -o models/obico/model.onnx.part "$OBICO_URL"
   echo "$OBICO_SHA  models/obico/model.onnx.part" | sha256sum -c --quiet
   mv models/obico/model.onnx.part models/obico/model.onnx
 fi
@@ -64,4 +64,4 @@ fi
 .venv/bin/python -m p1sguard check || echo "(check reported problems; see above)"
 systemctl --user enable p1s-guard
 systemctl --user restart p1s-guard
-echo "Running. Logs: journalctl --user -u p1s-guard -f"
+echo "Running. Logs: journalctl --user-unit p1s-guard -f"
