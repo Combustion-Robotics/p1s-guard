@@ -54,9 +54,27 @@ def save_frame(jpg: bytes, pg: float, ob: float | None, limit: int):
         old.unlink(missing_ok=True)
 
 
+def printer_serial(ip: str) -> str:
+    """Serial from config, else from the cache, else from the printer (waiting while it is off)."""
+    cache = C.DATA_DIR / "serial"
+    if cache.is_file() and cache.read_text().strip():
+        return cache.read_text().strip()
+    delay = 15
+    while True:
+        try:
+            serial = read_serial(ip)
+            C.DATA_DIR.mkdir(exist_ok=True)
+            cache.write_text(serial + "\n")
+            return serial
+        except OSError as e:
+            log.warning("printer %s unreachable (%s); retrying in %d s", ip, e, delay)
+            time.sleep(delay)
+            delay = min(delay * 2, 300)
+
+
 def run(cfg, logbuf=None):
     p, d, a, dbg, w = cfg["printer"], cfg["detection"], cfg["alerts"], cfg["debug"], cfg["web"]
-    serial = p["serial"] or read_serial(p["ip"])
+    serial = p["serial"] or printer_serial(p["ip"])
     log.info("printer %s serial %s", p["ip"], serial)
     notifier = Ntfy(**cfg["ntfy"])
     pg, ob = load_models(cfg)
