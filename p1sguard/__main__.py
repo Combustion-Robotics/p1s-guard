@@ -185,7 +185,8 @@ def run(cfg, logbuf=None):
         )
 
         # --- camera health -----------------------------------------------------------
-        if in_print and not camera_alerted:
+        # Not in fallback: no status and no camera means the printer is off or unreachable, not a print.
+        if in_print and not fallback and not camera_alerted:
             silent = now - max(camera.last_frame_at, print_started_at)
             if silent > a["camera_offline_s"]:
                 camera_alerted = True
