@@ -1,4 +1,4 @@
-"""p1s-guard: watch a Bambu P1S chamber camera for print failures and push an alert.
+"""p1s-guard: watch a Bambu P1S/P1P/A1/A1 mini camera for print failures and push an alert.
 
     python -m p1sguard run            # the service
     python -m p1sguard check          # test printer, camera, models (sends nothing)
@@ -10,6 +10,7 @@
 import argparse
 import io
 import logging
+import os
 import sys
 import threading
 import time
@@ -55,16 +56,17 @@ def save_frame(jpg: bytes, pg: float, ob: float | None, limit: int):
 
 
 def printer_serial(ip: str) -> str:
-    """Serial from config, else from the cache, else from the printer (waiting while it is off)."""
+    """Serial from the cache (if it is for this IP), else from the printer (waiting while it is off)."""
     cache = C.DATA_DIR / "serial"
-    if cache.is_file() and cache.read_text().strip():
-        return cache.read_text().strip()
+    cached = cache.read_text().split() if cache.is_file() else []
+    if len(cached) == 2 and cached[0] == ip:
+        return cached[1]
     delay = 15
     while True:
         try:
             serial = read_serial(ip)
             C.DATA_DIR.mkdir(exist_ok=True)
-            cache.write_text(serial + "\n")
+            cache.write_text(f"{ip} {serial}\n")
             return serial
         except OSError as e:
             log.warning("printer %s unreachable (%s); retrying in %d s", ip, e, delay)
@@ -72,10 +74,24 @@ def printer_serial(ip: str) -> str:
             delay = min(delay * 2, 300)
 
 
-def run(cfg, logbuf=None):
+def setup_mode(cfg, logbuf, config_path, restart):
+    """Not configured yet: serve only the web UI so the printer and ntfy can be set up there."""
+    w = cfg["web"]
+    if not w["enabled"]:
+        raise SystemExit(f"{config_path}: set printer.ip, printer.access_code and ntfy.topic")
+    log.warning("not configured yet: open the web UI on port %d to set printer.ip, printer.access_code and ntfy.topic", w["port"])
+    shared = Shared()
+    shared.update(mode="setup needed", config=C.redacted(cfg), setup=True)
+    web.start(w["bind"], w["port"], shared, None, logbuf or web.LogBuffer(), C.DATA_DIR / "frames",
+              lambda: log.warning("finish setup before sending a test notification"), lambda: None, config_path, restart)
+    while True:
+        time.sleep(3600)
+
+
+def run(cfg, logbuf=None, config_path=None, restart=None):
+    if not C.configured(cfg):
+        return setup_mode(cfg, logbuf, config_path, restart)
     p, d, a, dbg, w = cfg["printer"], cfg["detection"], cfg["alerts"], cfg["debug"], cfg["web"]
-    serial = p["serial"] or printer_serial(p["ip"])
-    log.info("printer %s serial %s", p["ip"], serial)
     notifier = Ntfy(**cfg["ntfy"])
     pg, ob = load_models(cfg)
     pg_rule = PrintGuardRule(d["printguard_threshold"], d["printguard_consecutive"])
@@ -83,12 +99,10 @@ def run(cfg, logbuf=None):
 
     camera = Camera(p["ip"], p["access_code"])
     camera.start()
-    printer = Printer(p["ip"], p["access_code"], serial)
-    printer.start()
 
     shared = Shared()
     shared.update(
-        serial=serial,
+        mode="connecting",
         printer_ip=p["ip"],
         config=C.redacted(cfg),
         pg_threshold=d["printguard_threshold"],
@@ -107,8 +121,15 @@ def run(cfg, logbuf=None):
         alert("p1s-guard test", "Test from the web UI. If you see a camera snapshot, alerts work.", jpg=camera.latest(), priority="default", tags="white_check_mark")
 
     rearm_requested = threading.Event()
+    # Web UI before the serial lookup, which waits for the printer: a wrong IP must stay fixable.
     if w["enabled"]:
-        web.start(w["bind"], w["port"], shared, camera, logbuf or web.LogBuffer(), C.DATA_DIR / "frames", send_test, rearm_requested.set)
+        web.start(w["bind"], w["port"], shared, camera, logbuf or web.LogBuffer(), C.DATA_DIR / "frames", send_test, rearm_requested.set, config_path, restart)
+
+    serial = p["serial"] or printer_serial(p["ip"])
+    log.info("printer %s serial %s", p["ip"], serial)
+    shared.update(serial=serial)
+    printer = Printer(p["ip"], p["access_code"], serial)
+    printer.start()
 
     started = time.monotonic()
     seq = 0
@@ -190,7 +211,7 @@ def run(cfg, logbuf=None):
             silent = now - max(camera.last_frame_at, print_started_at)
             if silent > a["camera_offline_s"]:
                 camera_alerted = True
-                alert("P1S camera offline", f"No camera frames for {int(silent // 60)} min during a print. Failure detection is not running.", priority="high", tags="no_entry_sign")
+                alert("Printer camera offline", f"No camera frames for {int(silent // 60)} min during a print. Failure detection is not running.", priority="high", tags="no_entry_sign")
 
         got = camera.wait_frame(seq, timeout=2)
         if got is None:
@@ -301,11 +322,19 @@ def main(argv=None):
     logbuf.setLevel(logging.INFO)
     logging.getLogger().addHandler(logbuf)
     logging.getLogger("PIL").setLevel(logging.WARNING)
-    cfg = C.load(args.config)
+    config_path = args.config.resolve()
+    cfg = C.load(config_path)
     cmd = args.cmd or "run"
+    if cmd in ("check", "snapshot", "test-notify") and not C.configured(cfg):
+        raise SystemExit(f"{config_path}: set printer.ip, printer.access_code and ntfy.topic first")
+
+    def restart():
+        """Re-exec ourselves so new settings apply (same PID, so systemd doesn't notice)."""
+        os.chdir(C.ROOT)
+        os.execv(sys.executable, [sys.executable, "-m", "p1sguard", "-c", str(config_path)] + (["-v"] if args.verbose else []) + ["run"])
 
     if cmd == "run":
-        run(cfg, logbuf)
+        run(cfg, logbuf, config_path, restart)
     elif cmd == "check":
         return check(cfg)
     elif cmd == "snapshot":

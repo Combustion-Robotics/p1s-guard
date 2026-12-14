@@ -1,6 +1,8 @@
-"""Tiny web UI (stdlib only): live camera, status, score history, alerts, saved frames, logs.
+"""Tiny web UI (stdlib only): live camera, status, score history, alerts, saved frames, logs, settings.
 
-No authentication: it is meant for your LAN only. It never exposes the printer access code.
+No authentication and no HTTPS: it is meant for your LAN (or a VPN such as WireGuard) only.
+It never sends the printer access code or ntfy token back out, but anyone who can reach it
+can change them.
 """
 
 import json
@@ -12,6 +14,9 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from . import config as C
+from .discovery import Discovery
 
 log = logging.getLogger(__name__)
 
@@ -76,7 +81,12 @@ def list_frames(frames_dir: Path, limit: int = 60) -> list[dict]:
     return out
 
 
-def start(bind: str, port: int, shared: Shared, camera, logbuf: LogBuffer, frames_dir: Path, send_test, rearm):
+def start(bind: str, port: int, shared: Shared, camera, logbuf: LogBuffer, frames_dir: Path, send_test, rearm,
+          config_path: Path, restart):
+    """camera may be None (setup mode). restart() is called after settings are saved."""
+    discovery = Discovery()
+    discovery.start()
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):  # keep the journal clean
             pass
@@ -102,11 +112,15 @@ def start(bind: str, port: int, shared: Shared, camera, logbuf: LogBuffer, frame
                 return self._json(list(logbuf.lines))
             if path == "/api/frames":
                 return self._json(list_frames(frames_dir))
+            if path == "/api/config":
+                return self._json(C.redacted(C.load(config_path)))
+            if path == "/api/discover":
+                return self._json({"printers": discovery.printers(), "error": discovery.error})
             if path == "/snapshot.jpg":
-                jpg = camera.latest()
+                jpg = camera.latest() if camera else None
                 return self._send(jpg, "image/jpeg") if jpg else self.send_error(503, "no camera frame yet")
             if path == "/stream.mjpg":
-                return self._stream()
+                return self._stream() if camera else self.send_error(503, "camera not configured")
             if path.startswith("/frames/"):
                 name = path[len("/frames/"):]
                 if FRAME_NAME.match(name) and (frames_dir / name).is_file():
@@ -120,7 +134,28 @@ def start(bind: str, port: int, shared: Shared, camera, logbuf: LogBuffer, frame
             if self.path == "/api/rearm":
                 rearm()
                 return self._json({"ok": True})
+            if self.path == "/api/config":
+                return self._save_config()
             self.send_error(404)
+
+        def _save_config(self):
+            # A JSON content type makes browsers send a CORS preflight first, which we never
+            # answer, so another website open in your browser can't change settings.
+            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                return self.send_error(415, "expected application/json")
+            try:
+                update = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                C.apply_update(config_path, update)
+            except (ValueError, TypeError, AttributeError) as e:
+                self.send_response(400)
+                body = json.dumps({"ok": False, "error": str(e)}).encode()
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                return self.wfile.write(body)
+            log.info("settings saved from the web UI; restarting")
+            self._json({"ok": True})
+            threading.Timer(1.0, restart).start()
 
         def _stream(self):
             self.connection.settimeout(30)

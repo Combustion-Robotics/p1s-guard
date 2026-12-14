@@ -45,6 +45,21 @@
   #logs .WARNING { color:var(--warn); } #logs .ERROR { color:var(--bad); }
   #config { font:12px/1.5 ui-monospace, Consolas, monospace; white-space:pre-wrap; margin:0; color:var(--dim); }
   .empty { color:var(--dim); }
+  .notice { margin:12px 20px 0; padding:10px 14px; border:1px solid #6b5420; background:#2e2615; color:#f0d9a8; border-radius:8px; font-size:13px; }
+  .notice b { color:var(--warn); }
+  fieldset { border:1px solid var(--line); border-radius:6px; margin:0 0 12px; padding:8px 12px 10px; }
+  legend { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.06em; padding:0 4px; }
+  .field { display:grid; grid-template-columns:minmax(120px,200px) minmax(0,1fr); gap:4px 12px; align-items:center; padding:4px 0; }
+  .field label { color:var(--dim); font:12px ui-monospace, Consolas, monospace; overflow-wrap:anywhere; }
+  .field small { grid-column:2; color:var(--dim); font-size:12px; }
+  @media (max-width:600px) { .field { grid-template-columns:1fr; } .field small { grid-column:1; } }
+  input[type=text], input[type=password], input[type=number] { width:100%; background:#0b0c0d; color:var(--text); border:1px solid #3a3f45; border-radius:5px; padding:6px 8px; font:inherit; }
+  input[type=checkbox] { justify-self:start; width:18px; height:18px; }
+  #settings { display:grid; grid-template-columns:repeat(auto-fill, minmax(380px,1fr)); gap:0 12px; align-items:start; }
+  #found { margin:6px 0 4px; }
+  #found button { display:block; width:100%; text-align:left; margin:4px 0; }
+  #found button:disabled { opacity:.5; cursor:default; }
+  #savemsg.err { color:var(--bad); }
 </style>
 </head>
 <body>
@@ -55,6 +70,9 @@
   <button id="rearm" class="rearm" hidden>Re-arm alerts</button>
   <span class="right" id="uptime"></span>
 </header>
+<div class="notice"><b>LAN only.</b> This page has no login and no HTTPS: anyone who can reach it can watch the camera
+  and change every setting, including the printer access code. Keep it on your home network or reach it over a VPN
+  such as WireGuard or Tailscale. Never port-forward it to the internet.</div>
 <main>
   <section>
     <h2>Camera</h2>
@@ -76,14 +94,22 @@
     <div class="legend"><b style="color:var(--ob)">Obico</b> smoothed score · dashed = 0.38 maybe / 0.78 definitely failing</div>
   </section>
 
-  <section>
+  <section class="full">
     <h2>Alerts sent</h2>
     <div id="alerts"></div>
   </section>
 
-  <section>
-    <h2>Config <span style="text-transform:none;letter-spacing:0">(edit config.toml on the Pi, then restart the service)</span></h2>
-    <pre id="config"></pre>
+  <section id="settings-sec" class="full">
+    <h2>Settings <span style="text-transform:none;letter-spacing:0">(saving restarts the service)</span></h2>
+    <fieldset>
+      <legend>Printers on this network</legend>
+      <div id="found" class="empty">looking…</div>
+      <small class="empty">P1S, P1P, A1 and A1 mini are supported. Click one to fill in its IP and serial.
+        Printers announce themselves every few seconds; if yours doesn't appear, type its IP below.</small>
+    </fieldset>
+    <form id="settings"></form>
+    <button id="save">Save and restart</button>
+    <span id="savemsg" class="empty"></span>
   </section>
 
   <section class="full">
@@ -162,12 +188,88 @@ async function status() {
   $("alerts").innerHTML = s.alerts.length ? s.alerts.map(a =>
     `<div class="a"><div>${esc(a.title)}${a.sent ? "" : " <b style='color:var(--bad)'>(send failed)</b>"}</div><small>${fmtTime(a.time)} · ${esc(a.message)}</small></div>`).join("")
     : `<span class="empty">none since the service started</span>`;
-  if (!$("config").textContent && s.config) $("config").textContent = toToml(s.config);
+  if (s.setup && !setupShown) { setupShown = true; $("settings-sec").scrollIntoView(); }
+}
+let setupShown = false;
+
+// --- settings ---------------------------------------------------------------------
+const SECRET = {"printer.access_code": 1, "ntfy.token": 1};
+const HELP = {
+  "printer.ip": "pick a printer above, or type its IP",
+  "printer.access_code": "printer screen: Settings > WLAN/Network > Access Code. Blank = keep the current one",
+  "printer.serial": "blank = read it from the printer",
+  "ntfy.topic": "long random string; subscribe to it in the ntfy app",
+  "ntfy.token": "only for a protected/self-hosted ntfy server. Blank = keep the current one",
+  "detection.crop": "x, y, w, h as fractions 0-1 of the frame; blank = whole frame",
+  "detection.printguard_threshold": "alert when a frame scores at least this (0-1)",
+  "detection.printguard_consecutive": "…this many frames in a row",
+  "detection.printguard_blur_px": "removes glitter/texture sparkle; too much hides small failures. 0 = off",
+  "alerts.camera_offline_s": "one alert if the camera is silent this long during a print",
+  "web.bind": "0.0.0.0 = all interfaces; or one of the Pi's IPs (e.g. its WireGuard address)",
+};
+let cfgTypes = {};
+
+async function loadSettings() {
+  const cfg = await (await fetch("/api/config")).json();
+  cfgTypes = {};
+  $("settings").innerHTML = Object.entries(cfg).map(([sec, vals]) => `<fieldset><legend>${esc(sec)}</legend>` +
+    Object.entries(vals).map(([k, v]) => {
+      const id = `${sec}.${k}`;
+      cfgTypes[id] = Array.isArray(v) ? "list" : typeof v;
+      let input;
+      if (typeof v === "boolean") input = `<input type="checkbox" id="${id}" ${v ? "checked" : ""}>`;
+      else if (typeof v === "number") input = `<input type="number" step="any" id="${id}" value="${v}">`;
+      else if (SECRET[id]) input = `<input type="password" id="${id}" autocomplete="off" placeholder="${v ? "set (hidden)" : "not set"}">`;
+      else input = `<input type="text" id="${id}" value="${esc(Array.isArray(v) ? v.join(", ") : v)}">`;
+      return `<div class="field"><label for="${id}">${esc(k)}</label>${input}${HELP[id] ? `<small>${esc(HELP[id])}</small>` : ""}</div>`;
+    }).join("") + `</fieldset>`).join("");
 }
 
-function toToml(cfg) {
-  return Object.entries(cfg).map(([sec, vals]) => `[${sec}]\n` + Object.entries(vals).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join("\n")).join("\n\n");
+async function discover() {
+  const r = await (await fetch("/api/discover")).json();
+  $("found").className = r.printers.length ? "" : "empty";
+  $("found").innerHTML = r.error ? esc(r.error) : r.printers.length ? r.printers.map(p =>
+    `<button type="button" data-ip="${esc(p.ip)}" data-serial="${esc(p.serial)}" ${p.supported ? "" : "disabled"}>
+      <b>${esc(p.name || p.model)}</b> · ${esc(p.model)} · ${esc(p.ip)} · ${esc(p.serial)}${p.supported ? "" : " · camera not supported"}</button>`).join("")
+    : "none found yet";
 }
+$("settings").onsubmit = e => { e.preventDefault(); $("save").click(); };
+// A serial left over from another printer would break MQTT; let it be re-read.
+$("settings").oninput = e => { if (e.target.id === "printer.ip") $("printer.serial").value = ""; };
+$("found").onclick = e => {
+  const b = e.target.closest("button");
+  if (!b || b.disabled) return;
+  $("printer.ip").value = b.dataset.ip;
+  $("printer.serial").value = b.dataset.serial;
+  $("printer.access_code").focus();
+};
+
+$("save").onclick = async () => {
+  const update = {};
+  for (const [id, type] of Object.entries(cfgTypes)) {
+    const el = $(id), [sec, key] = id.split(".");
+    let v = type === "boolean" ? el.checked : el.value.trim();
+    if (type === "number") v = v === "" ? null : Number(v);
+    if (type === "list") v = v === "" ? [] : v.split(",").map(x => Number(x.trim()));
+    if (SECRET[id] && v === "") continue;  // keep the current secret
+    (update[sec] ||= {})[key] = v;
+  }
+  $("save").disabled = true;
+  $("savemsg").className = "empty";
+  $("savemsg").textContent = " saving…";
+  try {
+    const r = await fetch("/api/config", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(update)});
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    $("savemsg").textContent = " saved; restarting…";
+    const waitBack = () => fetch("/api/status").then(() => location.reload(), () => setTimeout(waitBack, 1000));
+    setTimeout(waitBack, 3000);
+  } catch (e) {
+    $("savemsg").className = "err";
+    $("savemsg").textContent = " " + e.message;
+    $("save").disabled = false;
+  }
+};
 
 async function logs() {
   const box = $("logs"), atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
@@ -200,6 +302,8 @@ const loop = (fn, ms) => { const run = () => fn().catch(() => {}).finally(() => 
 loop(status, 2000);
 loop(logs, 3000);
 loop(frames, 15000);
+loop(discover, 5000);
+loadSettings();
 </script>
 </body>
 </html>

@@ -1,15 +1,20 @@
 # p1s-guard
 
-Watches a Bambu Lab P1S chamber camera from a Raspberry Pi 5, runs two local
+Watches a Bambu Lab P1S, P1P, A1 or A1 mini camera from a Raspberry Pi 5, runs two local
 print-failure models on every frame, and sends one push notification (with the
 snapshot) to your phone through [ntfy](https://ntfy.sh) when a print looks failed.
-A small status page at `http://<pi>:8080/` shows the live camera, printer and
-detector status, score history, alerts sent, saved high-scoring frames and the log.
-No printer control, no cloud inference.
+A small page at `http://<pi>:8080/` shows the live camera, printer and detector status,
+score history, alerts sent, saved high-scoring frames and the log, and lets you change
+every setting. No printer control, no cloud inference.
+
+The A1 and A1 mini use the same camera stream and MQTT status as the P1 series, so they
+work the same way. The detection settings below were tuned on a P1S only; the A1's
+open-frame view is different, so watch the saved frames and retune for your printer.
+X1 printers are not supported (their camera is RTSP).
 
 ## How it works
 
-- **Camera**: the P1S LAN stream (TLS, port 6000, LAN access code), ~0.8 fps at 1280x720.
+- **Camera**: the printer's LAN stream (TLS, port 6000, LAN access code), ~0.8 fps at 1280x720 on a P1S.
 - **Printer state**: read-only local MQTT (port 8883). This works in normal cloud mode;
   the firmware only blocks *commands*. Frames are scored only while the printer is
   `RUNNING` on layer 1 or higher, so homing, bed levelling and the purge line are skipped.
@@ -48,26 +53,33 @@ blobs not at all. Tune the thresholds on your own footage (below).
 
 ```bash
 git clone <this repo> ~/p1s-guard && cd ~/p1s-guard
-./install.sh                 # creates config.toml with a random ntfy topic
-nano config.toml             # set printer.access_code (and ip)
-./install.sh                 # runs the self-check, enables + starts the service
+./install.sh                 # creates config.toml with a random ntfy topic, starts the service
 ```
 
-On your phone, install the ntfy app and subscribe to the topic in `config.toml`
-(server `ntfy.sh`). Then:
+Open `http://<pi-ip>:8080/`. Until the printer is set up the service runs in setup mode
+(web UI only). Under **Settings**, click your printer in "Printers on this network" (or type
+its IP), enter the access code (printer screen: Settings > WLAN/Network > Access Code) and
+press **Save and restart**. On your phone, install the ntfy app and subscribe to the
+`ntfy.topic` shown in Settings (server `ntfy.sh`), then press "Send test notification".
 
 ```bash
-.venv/bin/python -m p1sguard test-notify   # should arrive with a camera snapshot
 journalctl --user-unit p1s-guard -f        # live log
 ```
 
 ## Web UI
 
 `http://<pi-ip>:8080/`: live camera, printer/connection status, both models' latest
-scores and history, alerts sent, the saved high-scoring frames, the log, the active
-config (access code hidden), a "send test notification" button, and a "Re-arm alerts"
-button that appears after an alert so the same print can alert again. There is no login,
-so keep it on your LAN (set `[web] enabled = false` to turn it off).
+scores and history, alerts sent, the saved high-scoring frames, the log, a "send test
+notification" button, a "Re-arm alerts" button that appears after an alert so the same
+print can alert again, and **Settings**: every setting in `config.toml`, a list of Bambu
+printers found on the network (they announce themselves on UDP 2021), and a save button
+that rewrites `config.toml` and restarts the service. The access code and ntfy token are
+never shown; leave them blank to keep the current ones.
+
+**LAN only.** There is no login and no HTTPS: anyone who can reach the page can watch the
+camera and change every setting, including the access code. Keep it on your home network,
+or reach it from outside over a VPN such as WireGuard or Tailscale (you can set `web.bind`
+to the Pi's VPN address). Never port-forward it. Set `[web] enabled = false` to turn it off.
 
 ## Commands
 
@@ -92,7 +104,7 @@ few prints:
 - `python -m p1sguard score data/frames/*.jpg` re-scores saved frames with the current
   config, so you can try settings against past prints before restarting.
 
-`systemctl --user restart p1s-guard` after editing `config.toml`.
+Change settings in the web UI, or edit `config.toml` and run `systemctl --user restart p1s-guard`.
 
 ## Licence and credits
 

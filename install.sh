@@ -32,7 +32,6 @@ if [ ! -f config.toml ]; then
   sed "s|^topic = \"\"|topic = \"$topic\"|" config.example.toml > config.toml
   chmod 600 config.toml
   echo "Created config.toml with ntfy topic: $topic"
-  echo "Fill in printer.access_code (and ip if different), then re-run this script."
 fi
 
 echo "==> systemd user service"
@@ -41,7 +40,7 @@ loginctl enable-linger "$(id -un)"
 mkdir -p ~/.config/systemd/user
 cat > ~/.config/systemd/user/p1s-guard.service <<EOF
 [Unit]
-Description=P1S print failure detector
+Description=Bambu P1/A1 print failure detector
 After=network-online.target
 Wants=network-online.target
 
@@ -58,10 +57,11 @@ EOF
 systemctl --user daemon-reload
 
 if grep -q '^access_code = ""' config.toml; then
-  echo "Service installed but NOT started: set printer.access_code in config.toml first."
-  exit 0
+  echo "Printer not set up yet: the service starts in setup mode."
+else
+  .venv/bin/python -m p1sguard check || echo "(check reported problems; see above)"
 fi
-.venv/bin/python -m p1sguard check || echo "(check reported problems; see above)"
 systemctl --user enable p1s-guard
 systemctl --user restart p1s-guard
-echo "Running. Logs: journalctl --user-unit p1s-guard -f"
+echo "Running. Settings and status: http://$(hostname -I | awk '{print $1}'):8080/ (LAN only)"
+echo "Logs: journalctl --user-unit p1s-guard -f"

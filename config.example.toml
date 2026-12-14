@@ -1,4 +1,6 @@
-# Copy to config.toml (install.sh does this) and fill in. config.toml is git-ignored.
+# Copy to config.toml (install.sh does this) and fill in, or set everything in the web UI
+# (which rewrites config.toml without these comments). config.toml is git-ignored.
+# Works with Bambu P1S, P1P, A1 and A1 mini (not X1: its camera uses a different protocol).
 
 [printer]
 ip = "192.168.0.140"
@@ -43,7 +45,9 @@ max_saved_frames = 500
 log_every_s = 60
 
 [web]
-# Simple status page: live camera, scores, alerts, saved frames, log. No login, LAN only.
+# Status and settings page: live camera, scores, alerts, saved frames, log, all settings.
+# No login and no HTTPS: anyone who can reach it can change settings (access code included).
+# Keep it on your LAN or behind a VPN like WireGuard; never port-forward it.
 enabled = true
 bind = "0.0.0.0"
 port = 8080
