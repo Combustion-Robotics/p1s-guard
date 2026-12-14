@@ -56,6 +56,8 @@ git clone <this repo> ~/p1s-guard && cd ~/p1s-guard
 ./install.sh                 # creates config.toml with a random ntfy topic, starts the service
 ```
 
+![First-run setup: pick a printer found on the network, enter its access code and an ntfy topic](docs/setup.png)
+
 Open `http://<pi-ip>:8080/`. Until the printer is set up the service runs in setup mode
 (web UI only). Under **Settings**, click your printer in "Printers on this network" (or type
 its IP), enter the access code (printer screen: Settings > WLAN/Network > Access Code) and
@@ -75,6 +77,8 @@ print can alert again, and **Settings**: every setting in `config.toml`, a list 
 printers found on the network (they announce themselves on UDP 2021), and a save button
 that rewrites `config.toml` and restarts the service. The access code and ntfy token are
 never shown; leave them blank to keep the current ones.
+
+![Settings: printer and notifications up top, detection, alerts, web page and debug under Advanced](docs/settings.png)
 
 **LAN only.** There is no login and no HTTPS: anyone who can reach the page can watch the
 camera and change every setting, including the access code. Keep it on your home network,
