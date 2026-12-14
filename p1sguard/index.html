@@ -3,148 +3,351 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>p1s-guard</title>
 <style>
-  :root { --bg:#111315; --panel:#1a1d20; --line:#2a2e33; --text:#e6e6e6; --dim:#8b9197;
-          --ok:#4caf7a; --warn:#e0a340; --bad:#e05a4f; --pg:#5aa9e6; --ob:#c58af0; }
+  :root { --bg:#111315; --panel:#1a1d20; --line:#2a2e33; --text:#e6e6e6; --dim:#9aa0a6; --field:#0b0c0d;
+          --ok:#4caf7a; --warn:#e0a340; --bad:#ef6a5f; --pg:#5aa9e6; --ob:#c58af0; --accent:#5aa9e6; }
   * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
   body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; }
+  a { color:var(--accent); }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  code, .key { font:12px ui-monospace, Consolas, monospace; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
   header { display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap; padding:12px 20px; border-bottom:1px solid var(--line); }
   header h1, .pill, button.rearm, header .right { white-space:nowrap; }
-  @media (max-width:600px) { header .right { margin-left:0; width:100%; } main { padding:12px; } }
   header h1 { font-size:16px; margin:0; font-weight:600; }
+  header .right { margin-left:auto; color:var(--dim); font-size:12px; }
   .pill { padding:2px 10px; border-radius:99px; font-size:12px; font-weight:600; background:var(--line); }
   .pill.ok { background:#1f3a2b; color:var(--ok); } .pill.warn { background:#3d311b; color:var(--warn); }
   .pill.bad { background:#40201d; color:var(--bad); }
-  header .right { margin-left:auto; color:var(--dim); font-size:12px; }
-  main { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr); gap:16px; padding:16px 20px; max-width:1500px; margin:0 auto; }
-  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+
+  .notice { display:flex; gap:10px; align-items:flex-start; margin:12px 20px 0; padding:10px 14px; border:1px solid #6b5420;
+            background:#2e2615; color:#f0d9a8; border-radius:8px; font-size:13px; }
+  .notice svg { flex:none; margin-top:1px; }
+  .notice b { color:#ffc95c; }
+
+  main { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr); gap:16px; padding:16px 20px 24px; max-width:1500px; margin:0 auto; }
   section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; min-width:0; }
   section h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:0 0 10px; font-weight:600; }
+  h2 .sub { text-transform:none; letter-spacing:0; font-weight:400; }
   .full { grid-column:1 / -1; }
-  #cam { width:100%; aspect-ratio:16/9; background:#000; border-radius:4px; display:block; object-fit:contain; }
+  .empty { color:var(--dim); }
+
+  /* Setup mode: only what's needed to finish setup. */
+  body.booting .run-only, body.booting .setup-only, body.setup .run-only, body:not(.setup) .setup-only { display:none; }
+  body.setup #settings-sec { order:-1; }
+  body.setup #setup-card { order:-2; }
+
+  #setup-card { border-color:#2b5f88; background:#16212b; }
+  #setup-card h2 { color:var(--text); font-size:16px; text-transform:none; letter-spacing:0; margin-bottom:4px; }
+  #setup-card p { margin:0 0 10px; color:#c9ced3; }
+  .steps { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit, minmax(min(220px,100%),1fr)); gap:8px; }
+  .steps li { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--panel); }
+  .steps .n { flex:none; width:24px; height:24px; border-radius:50%; display:grid; place-items:center; font-weight:600; font-size:12px;
+              background:var(--line); color:var(--text); }
+  .steps li.done .n { background:var(--ok); color:#0b1a12; }
+  .steps li.done .n::before { content:"\2713"; }
+  .steps li.done .n span { display:none; }
+  .steps small { display:block; color:var(--dim); }
+
+  /* Camera */
+  .camwrap { position:relative; aspect-ratio:16/9; background:#000; border-radius:4px; overflow:hidden; }
+  #cam { width:100%; height:100%; display:block; object-fit:contain; }
+  .camwrap .ph { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
+                 text-align:center; padding:16px; background:#0b0c0d; color:var(--dim); }
+  .camwrap .ph b { color:var(--text); font-size:15px; }
+  .camwrap .ph svg { opacity:.6; }
+  .camlinks { margin-top:8px; font-size:12px; color:var(--dim); }
+
+  /* Status */
   table { width:100%; border-collapse:collapse; }
-  td { padding:4px 0; vertical-align:top; } td:first-child { color:var(--dim); width:42%; }
-  tr.group td { padding-top:12px; color:var(--text); font-weight:600; }
+  td { padding:4px 0; vertical-align:top; } td:first-child { color:var(--dim); width:42%; padding-right:8px; }
+  tr.group th { padding:12px 0 4px; color:var(--text); font-weight:600; text-align:left; }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--dim); }
   .dot.ok { background:var(--ok); } .dot.bad { background:var(--bad); }
-  button { background:var(--line); color:var(--text); border:1px solid #3a3f45; border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; margin-top:12px; }
-  button:hover { background:#33383e; }
-  button.rearm { margin:0; padding:3px 10px; font-size:12px; border-color:#6b2a24; background:#40201d; color:#f0b3ad; }
-  button.rearm:hover { background:#55291f; }
+
+  button { background:var(--line); color:var(--text); border:1px solid #3a3f45; border-radius:6px; padding:7px 12px; cursor:pointer; font:inherit; min-height:34px; }
+  button:hover:not(:disabled) { background:#33383e; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.primary { background:#2b5f88; border-color:#3c78a8; color:#fff; font-weight:600; }
+  button.primary:hover:not(:disabled) { background:#336d9b; }
+  button.rearm { padding:3px 10px; font-size:12px; min-height:0; border-color:#6b2a24; background:#40201d; color:#f0b3ad; }
+  button.rearm:hover:not(:disabled) { background:#55291f; }
+  .actions { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-top:12px; }
+  .msg { font-size:13px; color:var(--dim); }
+  .msg.err { color:var(--bad); } .msg.ok { color:var(--ok); }
+
   .chart { width:100%; height:110px; display:block; }
+  .nochart { height:110px; display:grid; place-items:center; text-align:center; padding:0 12px; background:#0b0c0d; border-radius:4px; color:var(--dim); font-size:13px; }
   .legend { color:var(--dim); font-size:12px; margin:4px 0 12px; }
   .legend b { font-weight:600; }
   #alerts .a { border-left:3px solid var(--bad); padding:4px 10px; margin-bottom:8px; }
   #alerts .a small { color:var(--dim); }
-  #frames { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px,1fr)); gap:10px; }
-  #frames a { color:var(--dim); text-decoration:none; font-size:12px; }
+  #frames { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:10px; }
+  #frames a { color:var(--dim); text-decoration:none; font-size:12px; border-radius:4px; }
   #frames img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:4px; display:block; margin-bottom:3px; background:#000; }
   #logs { background:#0b0c0d; border-radius:4px; padding:10px; height:320px; overflow:auto; margin:0;
           font:12px/1.5 ui-monospace, Consolas, monospace; white-space:pre-wrap; word-break:break-all; }
   #logs .WARNING { color:var(--warn); } #logs .ERROR { color:var(--bad); }
-  #config { font:12px/1.5 ui-monospace, Consolas, monospace; white-space:pre-wrap; margin:0; color:var(--dim); }
-  .empty { color:var(--dim); }
-  .notice { margin:12px 20px 0; padding:10px 14px; border:1px solid #6b5420; background:#2e2615; color:#f0d9a8; border-radius:8px; font-size:13px; }
-  .notice b { color:var(--warn); }
-  fieldset { border:1px solid var(--line); border-radius:6px; margin:0 0 12px; padding:8px 12px 10px; }
-  legend { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.06em; padding:0 4px; }
-  .field { display:grid; grid-template-columns:minmax(120px,200px) minmax(0,1fr); gap:4px 12px; align-items:center; padding:4px 0; }
-  .field label { color:var(--dim); font:12px ui-monospace, Consolas, monospace; overflow-wrap:anywhere; }
-  .field small { grid-column:2; color:var(--dim); font-size:12px; }
-  @media (max-width:600px) { .field { grid-template-columns:1fr; } .field small { grid-column:1; } }
-  input[type=text], input[type=password], input[type=number] { width:100%; background:#0b0c0d; color:var(--text); border:1px solid #3a3f45; border-radius:5px; padding:6px 8px; font:inherit; }
-  input[type=checkbox] { justify-self:start; width:18px; height:18px; }
-  #settings { display:grid; grid-template-columns:repeat(auto-fill, minmax(380px,1fr)); gap:0 12px; align-items:start; }
-  #found { margin:6px 0 4px; }
-  #found button { display:block; width:100%; text-align:left; margin:4px 0; }
-  #found button:disabled { opacity:.5; cursor:default; }
-  #savemsg.err { color:var(--bad); }
+
+  /* Settings */
+  .basic { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(420px,100%),1fr)); gap:12px; align-items:start; }
+  .adv-grid { columns:3 340px; column-gap:12px; padding-top:12px; }
+  fieldset { border:1px solid var(--line); border-radius:6px; margin:0; padding:8px 12px 12px; min-width:0; }
+  .adv-grid fieldset { break-inside:avoid; margin-bottom:12px; }
+  legend { color:var(--text); font-size:13px; font-weight:600; padding:0 4px; }
+  legend .key { color:var(--dim); font-weight:400; margin-left:4px; }
+  details.adv { margin-top:12px; border:1px solid var(--line); border-radius:6px; padding:0 12px; }
+  details.adv summary { cursor:pointer; padding:10px 0; font-weight:600; list-style-position:inside; }
+  details.adv summary small { color:var(--dim); font-weight:400; }
+  .field { padding:8px 0 4px; border-left:3px solid transparent; margin-left:-12px; padding-left:9px; }
+  .field.changed { border-left-color:var(--accent); }
+  .field .lbl { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; margin-bottom:4px; }
+  .field label { font-weight:500; }
+  .field .key { color:#6f767d; overflow-wrap:anywhere; }
+  .field .req { color:var(--warn); font-size:12px; }
+  .field .help { display:block; color:var(--dim); font-size:12px; margin-top:3px; }
+  .field .error { display:block; color:var(--bad); font-size:12px; margin-top:3px; font-weight:500; }
+  .field .error:empty { display:none; }
+  .inp { display:flex; align-items:stretch; }
+  .inp input { flex:1; min-width:0; }
+  .inp .unit { display:flex; align-items:center; padding:0 9px; border:1px solid #3a3f45; border-left:0; border-radius:0 5px 5px 0;
+               background:#202428; color:var(--dim); font-size:12px; white-space:nowrap; }
+  .inp input:not(:last-child) { border-top-right-radius:0; border-bottom-right-radius:0; }
+  .inp button.show { margin:0; border-radius:0 5px 5px 0; border-left:0; font-size:12px; padding:0 10px; min-height:0; }
+  input[type=text], input[type=password] { width:100%; background:var(--field); color:var(--text); border:1px solid #3a3f45; border-radius:5px;
+               padding:7px 9px; font:inherit; min-height:36px; }
+  input[type=text]::placeholder, input[type=password]::placeholder { color:#6f767d; }
+  input[aria-invalid=true] { border-color:var(--bad); }
+  .check { display:flex; align-items:center; gap:10px; }
+  input[type=checkbox] { width:20px; height:20px; margin:0; accent-color:var(--accent); flex:none; }
+
+  /* Discovered printers */
+  #found { display:grid; gap:6px; margin:4px 0 6px; }
+  .printer { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:2px 10px; width:100%; text-align:left; margin:0;
+             padding:8px 10px; border:1px solid #3a3f45; border-radius:6px; background:var(--field); }
+  .printer .model { grid-row:1 / 3; font-weight:700; font-size:12px; padding:4px 8px; border-radius:5px; background:#202b36; color:#a9d2f2; white-space:nowrap; }
+  .printer .name { font-weight:600; overflow-wrap:anywhere; }
+  .printer .meta { grid-column:2; color:var(--dim); font-size:12px; overflow-wrap:anywhere; }
+  .printer .tags { grid-column:3; grid-row:1 / 3; display:flex; flex-direction:column; gap:3px; align-items:flex-end; }
+  .tag { font-size:11px; font-weight:600; padding:1px 7px; border-radius:99px; background:var(--line); color:var(--dim); white-space:nowrap; }
+  .tag.cur { background:#1f3a2b; color:var(--ok); } .tag.sel { background:#202b36; color:#a9d2f2; }
+  button.printer:hover { background:#1d2126; }
+  button.printer[aria-pressed=true] { border-color:var(--accent); }
+  .printer.unsupported { opacity:.75; }
+  .printer.unsupported .model { background:var(--line); color:var(--dim); }
+  .printer.unsupported .why { grid-column:2 / 4; color:var(--warn); font-size:12px; }
+  .searching { color:var(--dim); font-size:13px; padding:6px 0; }
+  .spin { display:inline-block; width:12px; height:12px; border:2px solid #3a3f45; border-top-color:var(--accent); border-radius:50%;
+          animation:spin 1s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce) { .spin { animation-duration:3s; } }
+
+  .savebar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:12px -14px -14px;
+             padding:10px 14px; background:var(--panel); border-top:1px solid var(--line); border-radius:0 0 8px 8px; }
+  .savebar.dirty { position:sticky; bottom:0; z-index:5; background:#18232d; border-top-color:#2b5f88; }
+  .savebar .msg { flex:1 1 200px; }
+  .savebar .btns { display:flex; gap:8px; margin-left:auto; }
+
+  /* Restart overlay, confirm dialog, toast */
+  .overlay { position:fixed; inset:0; z-index:20; background:rgba(8,9,10,.8); display:grid; place-items:center; padding:20px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:20px 22px; width:min(440px,100%); }
+  .card h3 { margin:0 0 6px; font-size:17px; display:flex; align-items:center; gap:8px; }
+  .card p { margin:6px 0 0; color:#c9ced3; }
+  .card .spin { width:16px; height:16px; margin:0; }
+  .card .okmark { color:var(--ok); font-size:18px; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:20px 22px; width:min(460px,calc(100% - 32px)); }
+  dialog::backdrop { background:rgba(8,9,10,.75); }
+  dialog h3 { margin:0 0 8px; font-size:17px; }
+  dialog ul { margin:8px 0; padding-left:20px; } dialog li { margin:4px 0; }
+  .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:30; max-width:calc(100% - 32px); background:#1f3a2b;
+           color:#d4f0df; border:1px solid #2f6a49; border-radius:8px; padding:10px 14px; box-shadow:0 4px 20px rgba(0,0,0,.4); }
+
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  @media (max-width:600px) {
+    header { padding:10px 12px; } header .right { margin-left:0; width:100%; }
+    .notice { margin:10px 12px 0; }
+    main { padding:12px; gap:12px; }
+    section { padding:12px; }
+    .savebar { margin:12px -12px -12px; padding:10px 12px; }
+    .savebar .btns { width:100%; } .savebar .btns button { flex:1; min-height:42px; }
+    input[type=text], input[type=password] { font-size:16px; min-height:42px; }  /* no zoom-on-focus on iOS */
+    button { min-height:40px; }
+    td:first-child { width:46%; }
+    .steps li { padding:6px 8px; } #setup-card p { font-size:13px; }
+    #logs { height:240px; }
+  }
 </style>
 </head>
-<body>
+<body class="booting">
 <header>
   <h1>p1s-guard</h1>
-  <span id="mode" class="pill">loading</span>
-  <span id="alertpill" class="pill" hidden></span>
+  <span id="mode" class="pill" role="status">loading</span>
+  <span id="alertpill" class="pill bad" hidden></span>
   <button id="rearm" class="rearm" hidden>Re-arm alerts</button>
-  <span class="right" id="uptime"></span>
+  <span class="right"><span id="uptime"></span> · <a href="#settings-sec">Settings</a></span>
 </header>
-<div class="notice"><b>LAN only.</b> This page has no login and no HTTPS: anyone who can reach it can watch the camera
+<div class="notice" role="note">
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 1 21h22L12 2z" fill="#e0a340"/><path d="M11 9h2v6h-2zm0 8h2v2h-2z" fill="#2e2615"/></svg>
+  <div><b>LAN only.</b> This page has no login and no HTTPS: anyone who can reach it can watch the camera
   and change every setting, including the printer access code. Keep it on your home network or reach it over a VPN
   such as WireGuard or Tailscale. Never port-forward it to the internet.</div>
+</div>
 <main>
-  <section>
-    <h2>Camera</h2>
-    <img id="cam" alt="camera stream">
+  <section id="setup-card" class="full setup-only" aria-labelledby="setup-h">
+    <h2 id="setup-h">Finish setting up p1s-guard</h2>
+    <p>It isn't watching your printer yet. Fill in these three things below, then save. The camera, scores and alerts appear after the restart.</p>
+    <ol class="steps">
+      <li id="step-printer"><span class="n"><span>1</span></span><div><b>Choose your printer</b><small>Click it in the list, or type its IP address.</small></div></li>
+      <li id="step-code"><span class="n"><span>2</span></span><div><b>Enter its access code</b><small>Printer screen: Settings &gt; WLAN/Network &gt; Access Code.</small></div></li>
+      <li id="step-topic"><span class="n"><span>3</span></span><div><b>Set an ntfy topic</b><small>Then subscribe to it in the ntfy app on your phone.</small></div></li>
+      <li id="step-save"><span class="n"><span>4</span></span><div><b>Save and restart</b><small>Use the button at the bottom of the form.</small></div></li>
+    </ol>
   </section>
 
-  <section>
-    <h2>Status</h2>
+  <section class="run-only" aria-labelledby="cam-h">
+    <h2 id="cam-h">Camera</h2>
+    <div class="camwrap">
+      <img id="cam" alt="Live printer camera">
+      <div id="camph" class="ph" role="status">
+        <svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/><path d="M3 3l18 18"/></svg>
+        <b id="camph-t">No camera picture</b>
+        <span id="camph-d">Connecting…</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="run-only" aria-labelledby="status-h">
+    <h2 id="status-h">Status</h2>
     <table id="status"></table>
-    <button id="test">Send test notification</button>
-    <span id="testmsg" class="empty"></span>
+    <div class="actions">
+      <button id="test">Send test notification</button>
+      <span id="testmsg" class="msg" role="status"></span>
+    </div>
   </section>
 
-  <section class="full">
-    <h2>Scores</h2>
-    <svg id="chart-pg" class="chart" preserveAspectRatio="none"></svg>
+  <section class="full run-only" aria-labelledby="scores-h">
+    <h2 id="scores-h">Scores</h2>
+    <div id="chart-pg-none" class="nochart">No scores yet: frames are scored only while printing.</div>
+    <svg id="chart-pg" class="chart" preserveAspectRatio="none" role="img" aria-label="PrintGuard score history"></svg>
     <div class="legend"><b style="color:var(--pg)">PrintGuard</b> per-frame P(failure) · dashed = alert threshold</div>
-    <svg id="chart-ob" class="chart" preserveAspectRatio="none"></svg>
+    <div id="chart-ob-none" class="nochart">No scores yet: frames are scored only while printing.</div>
+    <svg id="chart-ob" class="chart" preserveAspectRatio="none" role="img" aria-label="Obico score history"></svg>
     <div class="legend"><b style="color:var(--ob)">Obico</b> smoothed score · dashed = 0.38 maybe / 0.78 definitely failing</div>
   </section>
 
-  <section class="full">
-    <h2>Alerts sent</h2>
+  <section class="full run-only" aria-labelledby="alerts-h">
+    <h2 id="alerts-h">Alerts sent</h2>
     <div id="alerts"></div>
   </section>
 
-  <section id="settings-sec" class="full">
-    <h2>Settings <span style="text-transform:none;letter-spacing:0">(saving restarts the service)</span></h2>
-    <fieldset>
-      <legend>Printers on this network</legend>
-      <div id="found" class="empty">looking…</div>
-      <small class="empty">P1S, P1P, A1 and A1 mini are supported. Click one to fill in its IP and serial.
-        Printers announce themselves every few seconds; if yours doesn't appear, type its IP below.</small>
-    </fieldset>
-    <form id="settings"></form>
-    <button id="save">Save and restart</button>
-    <span id="savemsg" class="empty"></span>
+  <section id="settings-sec" class="full" aria-labelledby="settings-h">
+    <h2 id="settings-h">Settings <span class="sub">(saving restarts the service)</span></h2>
+    <form id="settings" novalidate>
+      <div class="basic">
+        <fieldset id="fs-printer">
+          <legend>Printer</legend>
+          <div class="field">
+            <div class="lbl"><span id="found-l">Printers on this network</span></div>
+            <div id="found" aria-labelledby="found-l" aria-live="polite"></div>
+            <span class="help">Supported: P1S, P1P, A1 and A1 mini. Printers announce themselves every few seconds.</span>
+          </div>
+          <div id="f-printer"></div>
+        </fieldset>
+        <fieldset id="fs-ntfy">
+          <legend>Phone notifications <span class="key">ntfy</span></legend>
+          <div id="f-ntfy"></div>
+        </fieldset>
+      </div>
+      <details class="adv" id="adv">
+        <summary>Advanced <small id="adv-sum">detection, alerts, web page, debug</small></summary>
+        <div class="adv-grid" id="f-adv"></div>
+      </details>
+      <div class="savebar" id="savebar">
+        <span id="savemsg" class="msg" role="status" aria-live="polite">Loading settings…</span>
+        <div class="btns">
+          <button type="button" id="discard" hidden>Discard changes</button>
+          <button type="submit" id="save" class="primary" disabled>Save and restart</button>
+        </div>
+      </div>
+    </form>
   </section>
 
-  <section class="full">
-    <h2>High-scoring frames <span style="text-transform:none;letter-spacing:0">(saved for tuning, newest first)</span></h2>
+  <section class="full run-only" aria-labelledby="frames-h">
+    <h2 id="frames-h">High-scoring frames <span class="sub">(saved for tuning, newest first)</span></h2>
     <div id="frames"></div>
   </section>
 
-  <section class="full">
-    <h2>Log</h2>
-    <pre id="logs"></pre>
+  <section class="full" aria-labelledby="log-h">
+    <h2 id="log-h">Log</h2>
+    <pre id="logs" tabindex="0" aria-label="Service log"></pre>
   </section>
 </main>
 
+<div id="restart" class="overlay" hidden>
+  <div class="card" role="alertdialog" aria-modal="true" aria-labelledby="restart-t" aria-describedby="restart-d">
+    <h3 id="restart-t"><span class="spin" aria-hidden="true"></span> <span>Restarting…</span></h3>
+    <p id="restart-d" aria-live="polite"></p>
+    <div class="actions" id="restart-act" hidden><button id="restart-reload" class="primary">Reload page</button></div>
+  </div>
+</div>
+
+<dialog id="confirm" aria-labelledby="confirm-t">
+  <h3 id="confirm-t">This change can cut off this page</h3>
+  <ul id="confirm-list"></ul>
+  <div class="actions">
+    <button id="confirm-no" class="primary" autofocus>Go back</button>
+    <button id="confirm-yes">Save anyway</button>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtTime = t => new Date(t * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit", second:"2-digit"});
 const pct = v => v == null ? "–" : (v * 100).toFixed(1) + "%";
 const num = v => v == null ? "–" : v.toFixed(2);
 const dur = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
   return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`; };
-const dot = ok => `<span class="dot ${ok ? "ok" : "bad"}"></span>`;
+const dot = ok => `<span class="dot ${ok ? "ok" : "bad"}" aria-hidden="true"></span>`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let last = null;        // last /api/status
+let restarting = false;
 
-// Camera: MJPEG stream, reconnect if it drops.
-function startCam() { $("cam").src = "/stream.mjpg?" + Date.now(); }
-$("cam").onerror = () => setTimeout(startCam, 3000);
-startCam();
+function toast(text, ms = 7000) {
+  const t = $("toast");
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.hidden = true, ms);
+}
+
+// --- camera: MJPEG stream, reconnect if it drops --------------------------------------
+function startCam() { if (!document.body.classList.contains("setup")) $("cam").src = "/stream.mjpg?" + Date.now(); }
+$("cam").onerror = () => { if (!restarting) setTimeout(startCam, 3000); };
+
+function camPlaceholder(s) {
+  let title = "", detail = "";
+  if (!s) { title = "Can't reach p1s-guard"; detail = "The service isn't answering. It may be restarting."; }
+  else if (!s.camera_connected) {
+    title = "No camera picture";
+    const ip = s.printer_ip || (cfg && cfg.printer && cfg.printer.ip);
+    detail = `Connecting to the printer${ip ? " at " + ip : ""}. Check that it's switched on and on the network, and that the access code in Settings is right.`;
+  }
+  $("camph").hidden = !title;
+  $("camph-t").textContent = title;
+  $("camph-d").textContent = detail;
+}
 
 function chart(svg, points, max, lines, color) {
   const W = 1000, H = 100;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  if (!points.length) {
-    svg.innerHTML = `<text x="${W/2}" y="${H/2}" fill="#8b9197" font-size="13" text-anchor="middle">no scores yet (frames are scored only while printing)</text>`;
-    return;
-  }
+  svg.toggleAttribute("hidden", !points.length);   // SVG elements have no .hidden property
+  $(svg.id + "-none").hidden = !!points.length;
+  if (!points.length) return;
   const y = v => H - Math.min(v, max) / max * (H - 4) - 2;
   const x = i => points.length < 2 ? W : i / (points.length - 1) * W;
   const grid = lines.map(v => `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#8b9197" stroke-dasharray="6 6" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("");
@@ -155,16 +358,24 @@ function chart(svg, points, max, lines, color) {
 async function status() {
   let s;
   try { s = await (await fetch("/api/status")).json(); }
-  catch { $("mode").textContent = "UI offline"; $("mode").className = "pill bad"; return; }
+  catch { if (!restarting) { $("mode").textContent = "UI offline"; $("mode").className = "pill bad"; camPlaceholder(null); } return; }
+  last = s;
+  const setup = !!s.setup, wasSetup = document.body.classList.contains("setup");
+  document.body.classList.remove("booting");
+  document.body.classList.toggle("setup", setup);
+  if (!setup && (wasSetup || !$("cam").src)) startCam();
+  if (setup) { $("cam").removeAttribute("src"); updateSteps(); }
+
   const p = s.printer;
   $("mode").textContent = s.mode || "starting";
-  $("mode").className = "pill " + (s.mode === "watching" ? "ok" : s.mode && s.mode.startsWith("always") ? "warn" : "");
+  $("mode").className = "pill " + (s.mode === "watching" ? "ok" : setup || (s.mode && s.mode.startsWith("always")) ? "warn" : "");
   const blocked = s.alerted || s.camera_alerted;
   $("alertpill").hidden = $("rearm").hidden = !blocked;
   $("alertpill").textContent = s.alerted ? "failure alert sent, no more this print" : "camera-offline alert sent";
-  $("alertpill").className = "pill bad";
-  $("uptime").textContent = `serial ${s.serial || "?"} · up ${dur(s.now - s.started)}`;
+  $("uptime").textContent = (setup ? "setup mode" : `serial ${s.serial || "?"}`) + ` · up ${dur(s.now - s.started)}`;
+  if (setup) return;
 
+  camPlaceholder(s);
   const rows = [
     ["Printer", ""],
     ["State", p ? esc(p.gcode_state) : "unknown"],
@@ -180,7 +391,7 @@ async function status() {
     ["Obico last / smoothed", s.ob_enabled ? `${num(s.ob)} / ${num(s.ob_smoothed)}` + (s.in_print && s.ob_frames < s.ob_safe_frames ? ` · warm-up ${s.ob_frames}/${s.ob_safe_frames}` : "") : "disabled"],
     ["Failure alert", s.alerted ? "sent (no more this print)" : s.in_print ? "armed" : "–"],
   ];
-  $("status").innerHTML = rows.map(([k, v]) => v === "" ? `<tr class="group"><td colspan="2">${k}</td></tr>` : `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+  $("status").innerHTML = rows.map(([k, v]) => v === "" ? `<tr class="group"><th colspan="2" scope="rowgroup">${k}</th></tr>` : `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
 
   chart($("chart-pg"), s.history.map(h => h[1]), 1, [s.pg_threshold], "var(--pg)");
   chart($("chart-ob"), s.history.map(h => h[2]).filter(v => v != null), Math.max(1, ...s.history.map(h => h[2] || 0)), [s.ob_low, s.ob_high], "var(--ob)");
@@ -188,89 +399,328 @@ async function status() {
   $("alerts").innerHTML = s.alerts.length ? s.alerts.map(a =>
     `<div class="a"><div>${esc(a.title)}${a.sent ? "" : " <b style='color:var(--bad)'>(send failed)</b>"}</div><small>${fmtTime(a.time)} · ${esc(a.message)}</small></div>`).join("")
     : `<span class="empty">none since the service started</span>`;
-  if (s.setup && !setupShown) { setupShown = true; $("settings-sec").scrollIntoView(); }
 }
-let setupShown = false;
 
 // --- settings ---------------------------------------------------------------------
-const SECRET = {"printer.access_code": 1, "ntfy.token": 1};
-const HELP = {
-  "printer.ip": "pick a printer above, or type its IP",
-  "printer.access_code": "printer screen: Settings > WLAN/Network > Access Code. Blank = keep the current one",
-  "printer.serial": "blank = read it from the printer",
-  "ntfy.topic": "long random string; subscribe to it in the ntfy app",
-  "ntfy.token": "only for a protected/self-hosted ntfy server. Blank = keep the current one",
-  "detection.crop": "x, y, w, h as fractions 0-1 of the frame; blank = whole frame",
-  "detection.printguard_threshold": "alert when a frame scores at least this (0-1)",
-  "detection.printguard_consecutive": "…this many frames in a row",
-  "detection.printguard_blur_px": "removes glitter/texture sparkle; too much hides small failures. 0 = off",
-  "alerts.camera_offline_s": "one alert if the camera is silent this long during a print",
-  "web.bind": "0.0.0.0 = all interfaces; or one of the Pi's IPs (e.g. its WireGuard address)",
+// Friendly labels, units and hints. Keys not listed here still get a plain field.
+const META = {
+  "printer.ip": {label: "IP address", help: "Pick a printer above, or type its IP address.", required: true, placeholder: "e.g. 192.168.1.50"},
+  "printer.access_code": {label: "Access code", help: "Printer screen: Settings > WLAN/Network > Access Code."},
+  "printer.serial": {label: "Serial number", help: "Leave blank to read it from the printer.", placeholder: "read from the printer"},
+  "ntfy.server": {label: "Server", help: "Leave as https://ntfy.sh unless you run your own ntfy server.", url: true},
+  "ntfy.topic": {label: "Topic", required: true, help: "A long random name nobody can guess. Install the ntfy app on your phone and subscribe to exactly this topic."},
+  "ntfy.token": {label: "Access token", help: "Only for a protected or self-hosted ntfy server."},
+  "detection.crop": {label: "Crop region", unit: "x, y, w, h", help: "Part of the frame to analyse, as fractions 0–1 of the frame. Blank = whole frame.", placeholder: "whole frame"},
+  "detection.printguard_threshold": {label: "PrintGuard alert threshold", unit: "0–1", min: 0, minOpen: true, max: 1, help: "A frame counts as failing when it scores at least this."},
+  "detection.printguard_consecutive": {label: "Failing frames in a row", unit: "frames", int: true, min: 1, help: "Alert after this many failing frames in a row."},
+  "detection.printguard_blur_px": {label: "Blur before scoring", unit: "px", help: "Hides glitter/texture sparkle; too much hides small failures. 0 = off."},
+  "detection.obico_enabled": {label: "Use the Obico detector", help: "Off by default: it scored 0 on every P1S frame in testing."},
+  "detection.obico_interval_s": {label: "Obico interval", unit: "s", help: "Run Obico every this many seconds (about 0.5 s per frame on a Pi 5)."},
+  "detection.obico_sensitivity": {label: "Obico sensitivity", unit: "×", help: "1.0 = Obico default; higher = more alerts."},
+  "detection.threads": {label: "CPU threads", unit: "threads", int: true, min: 1},
+  "alerts.camera_offline_s": {label: "Camera-offline alert after", unit: "s", int: true, help: "One alert if the camera is silent this long during a print."},
+  "alerts.fallback_rearm_h": {label: "Re-arm in always-on mode after", unit: "h", int: true, help: "Only used when printer status is unavailable."},
+  "web.enabled": {label: "Web page enabled", help: "Turning this off removes this page. To get it back, edit config.toml on the Pi."},
+  "web.bind": {label: "Listen address", help: "0.0.0.0 = all interfaces; or one of the Pi's IPs (e.g. its WireGuard address)."},
+  "web.port": {label: "Port", int: true, min: 1, max: 65535},
+  "debug.save_frames_printguard": {label: "Save frames with PrintGuard score from", unit: "0–1", help: "Frames scoring at least this during a print are saved for tuning."},
+  "debug.save_frames_obico": {label: "Save frames with Obico score from", unit: "score"},
+  "debug.max_saved_frames": {label: "Keep at most", unit: "frames", int: true},
+  "debug.log_every_s": {label: "Log a summary every", unit: "s", int: true},
 };
-let cfgTypes = {};
+const SECTION = {detection: "Detection", alerts: "Alerts", web: "Web page", debug: "Debug and tuning"};
+const SECRET = {"printer.access_code": 1, "ntfy.token": 1};
+let cfg = null;          // config as loaded (secrets masked)
+let fields = {};         // id -> {type, initial}
+
+function fieldHtml(id, v) {
+  const m = META[id] || {}, key = id.split(".")[1];
+  const type = Array.isArray(v) ? "list" : typeof v;
+  fields[id] = {type};
+  const label = esc(m.label || key), keyTag = `<code class="key">${esc(id)}</code>`;
+  const help = m.help ? `<span class="help" id="${id}-h">${esc(m.help)}</span>` : "";
+  const err = `<span class="error" id="${id}-e"></span>`;
+  const desc = `aria-describedby="${m.help ? id + "-h " : ""}${id}-e"`;
+  if (type === "boolean")
+    return `<div class="field" data-id="${id}"><div class="check"><input type="checkbox" id="${id}" ${v ? "checked" : ""} ${desc}>
+      <label for="${id}">${label}</label> ${keyTag}</div>${help}${err}</div>`;
+  let input, after = "";
+  if (SECRET[id]) {
+    const isSet = v === "********";
+    input = `<input type="password" id="${id}" autocomplete="off" autocapitalize="off" spellcheck="false" ${desc}
+      placeholder="${isSet ? "set; leave blank to keep it" : "not set"}">`;
+    after = `<button type="button" class="show" data-for="${id}" aria-pressed="false">Show</button>`;
+  } else {
+    const val = Array.isArray(v) ? v.join(", ") : v;
+    const mode = type === "number" ? `inputmode="${m.int ? "numeric" : "decimal"}"` : type === "list" ? `inputmode="decimal"` : "";
+    input = `<input type="text" id="${id}" value="${esc(val)}" ${mode} autocapitalize="off" autocorrect="off" spellcheck="false"
+      ${m.placeholder ? `placeholder="${esc(m.placeholder)}"` : ""} ${m.required ? `aria-required="true"` : ""} ${desc}>`;
+  }
+  if (m.unit) after = `<span class="unit" aria-hidden="true">${esc(m.unit)}</span>` + after;
+  const req = m.required || (id === "printer.access_code" && v !== "********") ? `<span class="req">required</span>` : "";
+  const unitSr = m.unit ? `<span class="sr"> (${esc(m.unit)})</span>` : "";
+  return `<div class="field" data-id="${id}"><div class="lbl"><label for="${id}">${label}${unitSr}</label>${req}${keyTag}</div>
+    <div class="inp">${input}${after}</div>${help}${err}</div>`;
+}
+
+function renderSettings() {
+  fields = {};
+  const adv = [];
+  for (const [sec, vals] of Object.entries(cfg)) {
+    const html = Object.entries(vals).map(([k, v]) => fieldHtml(`${sec}.${k}`, v)).join("");
+    if ($("f-" + sec)) $("f-" + sec).innerHTML = html;
+    else adv.push(`<fieldset><legend>${esc(SECTION[sec] || sec)} <span class="key">[${esc(sec)}]</span></legend>${html}</fieldset>`);
+  }
+  $("f-adv").innerHTML = adv.join("");
+  for (const id in fields) fields[id].initial = valueOf(id);
+  refresh();
+}
 
 async function loadSettings() {
-  const cfg = await (await fetch("/api/config")).json();
-  cfgTypes = {};
-  $("settings").innerHTML = Object.entries(cfg).map(([sec, vals]) => `<fieldset><legend>${esc(sec)}</legend>` +
-    Object.entries(vals).map(([k, v]) => {
-      const id = `${sec}.${k}`;
-      cfgTypes[id] = Array.isArray(v) ? "list" : typeof v;
-      let input;
-      if (typeof v === "boolean") input = `<input type="checkbox" id="${id}" ${v ? "checked" : ""}>`;
-      else if (typeof v === "number") input = `<input type="number" step="any" id="${id}" value="${v}">`;
-      else if (SECRET[id]) input = `<input type="password" id="${id}" autocomplete="off" placeholder="${v ? "set (hidden)" : "not set"}">`;
-      else input = `<input type="text" id="${id}" value="${esc(Array.isArray(v) ? v.join(", ") : v)}">`;
-      return `<div class="field"><label for="${id}">${esc(k)}</label>${input}${HELP[id] ? `<small>${esc(HELP[id])}</small>` : ""}</div>`;
-    }).join("") + `</fieldset>`).join("");
+  cfg = await (await fetch("/api/config")).json();
+  renderSettings();
 }
 
-async function discover() {
-  const r = await (await fetch("/api/discover")).json();
-  $("found").className = r.printers.length ? "" : "empty";
-  $("found").innerHTML = r.error ? esc(r.error) : r.printers.length ? r.printers.map(p =>
-    `<button type="button" data-ip="${esc(p.ip)}" data-serial="${esc(p.serial)}" ${p.supported ? "" : "disabled"}>
-      <b>${esc(p.name || p.model)}</b> · ${esc(p.model)} · ${esc(p.ip)} · ${esc(p.serial)}${p.supported ? "" : " · camera not supported"}</button>`).join("")
-    : "none found yet";
+const valueOf = id => fields[id].type === "boolean" ? $(id).checked : $(id).value.trim();
+const isChanged = id => SECRET[id] ? valueOf(id) !== "" : valueOf(id) !== fields[id].initial;
+const changedIds = () => Object.keys(fields).filter(isChanged);
+
+// Mirrors config.py (_coerce, validate) so mistakes show next to the field before saving.
+function problem(id) {
+  const m = META[id] || {}, {type} = fields[id], v = valueOf(id);
+  if (id === "printer.access_code" && v === "" && cfg.printer.access_code !== "********") return "Required: the printer won't connect without it.";
+  if (m.required && v === "") return "Required.";
+  if (type === "number") {
+    if (v === "") return "Enter a number.";
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "Enter a number" + (m.int ? "" : " (use a dot for decimals)") + ".";
+    if (m.int && !Number.isInteger(n)) return "Enter a whole number.";
+    if (m.min != null && (m.minOpen ? n <= m.min : n < m.min) || m.max != null && n > m.max)
+      return m.minOpen ? `Must be more than ${m.min} and at most ${m.max}.` : m.max != null ? `Must be ${m.min}–${m.max}.` : `Must be at least ${m.min}.`;
+  }
+  if (type === "list" && v !== "") {
+    const parts = v.split(",").map(x => x.trim());
+    if (parts.length !== 4 || parts.some(x => x === "" || !Number.isFinite(Number(x))))
+      return "Enter four numbers separated by commas (x, y, w, h), or leave blank.";
+    if (parts.some(x => Number(x) < 0 || Number(x) > 1)) return "Each value is a fraction of the frame: 0 to 1.";
+  }
+  if (m.url && !/^https?:\/\/\S+$/.test(v)) return "Start with https:// (or http://).";
+  return "";
 }
-$("settings").onsubmit = e => { e.preventDefault(); $("save").click(); };
-// A serial left over from another printer would break MQTT; let it be re-read.
-$("settings").oninput = e => { if (e.target.id === "printer.ip") $("printer.serial").value = ""; };
+
+function showError(id, msg) {
+  $(id + "-e").textContent = msg;
+  if (msg) $(id).setAttribute("aria-invalid", "true"); else $(id).removeAttribute("aria-invalid");
+}
+
+// Required fields are checked always (so setup can't be saved half-done); others only once changed.
+const checkIds = () => Object.keys(fields).filter(id => isChanged(id) || (META[id] || {}).required || id === "printer.access_code");
+
+function refresh() {
+  const changed = changedIds();
+  for (const id in fields) $(id).closest(".field").classList.toggle("changed", changed.includes(id));
+  const n = changed.length, advN = changed.filter(id => !/^(printer|ntfy)\./.test(id)).length;
+  $("adv-sum").textContent = advN ? `${advN} changed` : "detection, alerts, web page, debug";
+  $("save").disabled = n === 0;
+  $("discard").hidden = n === 0;
+  $("savebar").classList.toggle("dirty", n > 0);
+  const m = $("savemsg");
+  if (!m.classList.contains("err") || n === 0) {
+    m.className = "msg";
+    m.textContent = n ? `${n} unsaved change${n > 1 ? "s" : ""}` : "No unsaved changes";
+  }
+  renderFound();
+  updateSteps();
+}
+
+function updateSteps() {
+  if (!fields["printer.ip"]) return;
+  const ok = id => !problem(id);
+  $("step-printer").classList.toggle("done", valueOf("printer.ip") !== "");
+  $("step-code").classList.toggle("done", ok("printer.access_code"));
+  $("step-topic").classList.toggle("done", valueOf("ntfy.topic") !== "");
+}
+
+$("settings").addEventListener("input", e => {
+  const id = e.target.id;
+  if (!fields[id]) return;
+  // A serial left over from another printer would break MQTT; let it be re-read.
+  if (id === "printer.ip") $("printer.serial").value = "";
+  if ($(id + "-e").textContent) showError(id, problem(id));   // clear errors as they get fixed
+  $("savemsg").classList.remove("err");
+  refresh();
+});
+$("settings").addEventListener("change", e => {
+  const id = e.target.id;
+  if (fields[id] && isChanged(id)) showError(id, problem(id));
+});
+$("settings").addEventListener("click", e => {
+  const b = e.target.closest("button.show");
+  if (!b) return;
+  const inp = $(b.dataset.for), show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  b.textContent = show ? "Hide" : "Show";
+  b.setAttribute("aria-pressed", show);
+});
+$("discard").onclick = () => { renderSettings(); $("savemsg").className = "msg"; refresh(); };
+
+// --- printer discovery ------------------------------------------------------------
+let found = null;
+async function discover() {
+  found = await (await fetch("/api/discover")).json();
+  renderFound();
+}
+function renderFound() {
+  if (!found || !cfg) return;
+  const cur = cfg.printer.ip, typed = fields["printer.ip"] ? valueOf("printer.ip") : "";
+  let html;
+  if (found.error) html = `<div class="searching">Printer discovery is off (${esc(found.error)}). Type the IP address below.</div>`;
+  else if (!found.printers.length) html = `<div class="searching"><span class="spin" aria-hidden="true"></span>Looking for printers… If yours doesn't show up within a minute, check it's on and on the same network as the Pi, or type its IP below.</div>`;
+  else html = found.printers.map(p => {
+    const tags = (p.ip === cur ? `<span class="tag cur">Current</span>` : "") +
+                 (p.ip === typed && p.ip !== cur ? `<span class="tag sel">Selected</span>` : "");
+    const body = `<span class="model">${esc(p.model)}</span><span class="name">${esc(p.name || "Bambu printer")}</span>
+      <span class="meta">${esc(p.ip)} · serial ${esc(p.serial || "?")}</span><span class="tags">${tags}</span>`;
+    if (!p.supported) {
+      const why = /^X1/.test(p.model) ? "Not supported: X1-series cameras use RTSP, which p1s-guard can't read."
+                                     : "Not supported: unknown model; only P1S, P1P, A1 and A1 mini work.";
+      return `<div class="printer unsupported">${body}<span class="why">${why}</span></div>`;
+    }
+    return `<button type="button" class="printer" data-ip="${esc(p.ip)}" data-serial="${esc(p.serial)}" aria-pressed="${p.ip === typed}"
+      aria-label="Use ${esc(p.model)} ${esc(p.name)} at ${esc(p.ip)}">${body}</button>`;
+  }).join("");
+  if ($("found").innerHTML !== html && renderFound.prev !== html) $("found").innerHTML = html;   // don't steal keyboard focus every poll
+  renderFound.prev = html;
+}
 $("found").onclick = e => {
-  const b = e.target.closest("button");
-  if (!b || b.disabled) return;
+  const b = e.target.closest("button.printer");
+  if (!b) return;
   $("printer.ip").value = b.dataset.ip;
   $("printer.serial").value = b.dataset.serial;
+  showError("printer.ip", "");
+  refresh();
   $("printer.access_code").focus();
 };
 
-$("save").onclick = async () => {
+// --- save -------------------------------------------------------------------------
+function buildUpdate(ids) {
   const update = {};
-  for (const [id, type] of Object.entries(cfgTypes)) {
-    const el = $(id), [sec, key] = id.split(".");
-    let v = type === "boolean" ? el.checked : el.value.trim();
-    if (type === "number") v = v === "" ? null : Number(v);
+  for (const id of ids) {
+    const {type} = fields[id], [sec, key] = id.split(".");
+    let v = valueOf(id);
+    if (type === "number") v = Number(v);
     if (type === "list") v = v === "" ? [] : v.split(",").map(x => Number(x.trim()));
-    if (SECRET[id] && v === "") continue;  // keep the current secret
     (update[sec] ||= {})[key] = v;
   }
+  return update;
+}
+
+function risky(ids) {
+  const out = [], ch = id => ids.includes(id);
+  if (ch("web.enabled") && !valueOf("web.enabled"))
+    out.push("<b>Web page turned off.</b> This page will stop working. To turn it back on, set <code>[web] enabled = true</code> in config.toml on the Pi and restart the service.");
+  if (ch("web.port")) out.push(`<b>Port changes to ${esc(valueOf("web.port"))}.</b> This page will move to port ${esc(valueOf("web.port"))}; it will try to follow automatically.`);
+  if (ch("web.bind")) out.push(`<b>Listen address changes to ${esc(valueOf("web.bind"))}.</b> If this device can't reach the Pi on that address, you will lose access to this page.`);
+  return out;
+}
+
+function confirmRisky(items) {
+  return new Promise(resolve => {
+    const d = $("confirm");
+    $("confirm-list").innerHTML = items.map(i => `<li>${i}</li>`).join("");
+    const done = ok => { d.close(); resolve(ok); };
+    $("confirm-no").onclick = () => done(false);
+    $("confirm-yes").onclick = () => done(true);
+    d.oncancel = e => { e.preventDefault(); done(false); };
+    d.showModal();
+  });
+}
+
+$("settings").onsubmit = async e => {
+  e.preventDefault();
+  const ids = changedIds();
+  if (!ids.length) return;
+  let first = null;
+  for (const id of Object.keys(fields)) {
+    const msg = checkIds().includes(id) ? problem(id) : "";
+    showError(id, msg);
+    if (msg && !first) first = id;
+  }
+  const m = $("savemsg");
+  if (first) {
+    m.className = "msg err";
+    m.textContent = "Fix the highlighted field" + (Object.keys(fields).filter(id => $(id + "-e").textContent).length > 1 ? "s" : "") + " first.";
+    if ($(first).closest("details")) $("adv").open = true;
+    $(first).focus();
+    return;
+  }
+  const warn = risky(ids);
+  if (warn.length && !(await confirmRisky(warn))) return;
+
+  const update = buildUpdate(ids), started = last && last.started;
   $("save").disabled = true;
-  $("savemsg").className = "empty";
-  $("savemsg").textContent = " saving…";
+  m.className = "msg"; m.textContent = "Saving…";
+  let j;
   try {
     const r = await fetch("/api/config", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(update)});
-    const j = await r.json();
-    if (!j.ok) throw new Error(j.error);
-    $("savemsg").textContent = " saved; restarting…";
-    const waitBack = () => fetch("/api/status").then(() => location.reload(), () => setTimeout(waitBack, 1000));
-    setTimeout(waitBack, 3000);
-  } catch (e) {
-    $("savemsg").className = "err";
-    $("savemsg").textContent = " " + e.message;
+    j = await r.json();
+  } catch (err) { j = {ok: false, error: "Couldn't reach p1s-guard: " + err.message}; }
+  if (!j.ok) {
     $("save").disabled = false;
+    m.className = "msg err";
+    const id = Object.keys(fields).find(id => (j.error || "").includes(id));
+    if (id) { showError(id, j.error); if ($(id).closest("details")) $("adv").open = true; $(id).focus(); }
+    m.textContent = "Not saved: " + (j.error || "unknown error");
+    return;
   }
+  waitRestart(update, started);
 };
 
+async function waitRestart(update, oldStarted) {
+  restarting = true;
+  const web = update.web || {}, wasSetup = !!(last && last.setup);
+  const ov = $("restart"), title = $("restart-t").lastElementChild, detail = $("restart-d"), spin = $("restart-t").firstElementChild;
+  const say = (t, d, done) => { title.textContent = t; detail.textContent = d; spin.hidden = !!done; };
+  say("Restarting p1s-guard…", "Settings saved. Waiting for the service to come back.");
+  ov.hidden = false;
+  $("cam").removeAttribute("src");
+  if (web.enabled === false) {
+    say("Saved. The web page is now off.", "p1s-guard is restarting without it. To turn the page back on, set [web] enabled = true in config.toml on the Pi and restart the service.", true);
+    return;
+  }
+  const port = web.port || location.port;
+  const base = web.port ? `${location.protocol}//${location.hostname}:${port}` : location.origin;
+  const t0 = Date.now();
+  sessionStorage.setItem("saved", wasSetup ? "setup" : "1");
+  await sleep(1500);   // the old process answers for about a second after saving
+  while (true) {
+    const secs = Math.round((Date.now() - t0) / 1000);
+    say("Restarting p1s-guard…", `Settings saved. Waiting for the service to come back (${secs} s). This usually takes a few seconds.`);
+    if (secs > 60) {
+      detail.textContent += web.bind || web.port
+        ? ` It isn't answering at ${base}/. If you changed the listen address, open the page at the new address.`
+        : " It's taking longer than usual. Check the service on the Pi (journalctl --user-unit p1s-guard).";
+      $("restart-act").hidden = false;
+    }
+    try {
+      if (base === location.origin) {
+        const s = await (await fetch("/api/status", {cache: "no-store"})).json();
+        if (!oldStarted || s.started !== oldStarted) break;
+      } else {
+        await fetch(base + "/api/status", {mode: "no-cors", cache: "no-store"});   // can't read it cross-port, but it answered
+        break;
+      }
+    } catch {}
+    await sleep(1000);
+  }
+  say("Back online", "Reloading the page…", true);
+  setTimeout(() => base === location.origin ? location.reload() : location.href = base + "/", 600);
+}
+$("restart-reload").onclick = () => location.reload();
+
+window.addEventListener("beforeunload", e => { if (!restarting && cfg && changedIds().length) e.preventDefault(); });
+
+// --- the rest ---------------------------------------------------------------------
 async function logs() {
   const box = $("logs"), atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
   const lines = await (await fetch("/api/logs")).json();
@@ -279,10 +729,11 @@ async function logs() {
 }
 
 async function frames() {
+  if (document.body.classList.contains("setup")) return;
   const list = await (await fetch("/api/frames")).json();
   $("frames").innerHTML = list.length ? list.map(f =>
-    `<a href="/frames/${encodeURIComponent(f.name)}" target="_blank"><img loading="lazy" src="/frames/${encodeURIComponent(f.name)}" alt="">
-     ${fmtTime(f.time)} · PG ${pct(f.pg)}${f.ob != null ? " · Obico " + num(f.ob) : ""}</a>`).join("")
+    `<a href="/frames/${encodeURIComponent(f.name)}" target="_blank" rel="noopener"><img loading="lazy" src="/frames/${encodeURIComponent(f.name)}"
+       alt="Saved frame, PrintGuard ${pct(f.pg)}">${fmtTime(f.time)} · PG ${pct(f.pg)}${f.ob != null ? " · Obico " + num(f.ob) : ""}</a>`).join("")
     : `<span class="empty">none yet</span>`;
 }
 
@@ -293,17 +744,39 @@ $("rearm").onclick = async () => {
 };
 
 $("test").onclick = async () => {
-  $("testmsg").textContent = " sending…";
-  await fetch("/api/test-notify", {method: "POST"});
-  setTimeout(() => { $("testmsg").textContent = " sent; check your phone"; status(); }, 2500);
+  const msg = $("testmsg"), before = last ? last.alerts.length && last.alerts[0].time : 0;
+  $("test").disabled = true;
+  msg.className = "msg"; msg.textContent = "Sending…";
+  try {
+    await fetch("/api/test-notify", {method: "POST"});
+    for (let i = 0; i < 15; i++) {          // the send runs in the background; wait for it to show up in the alerts
+      await sleep(1000);
+      await status();
+      const a = last && last.alerts[0];
+      if (a && a.time !== before) {
+        msg.className = a.sent ? "msg ok" : "msg err";
+        msg.textContent = a.sent ? "Sent. Check your phone." : "Sending failed. Check the ntfy server and topic in Settings, and the log.";
+        return;
+      }
+    }
+    msg.textContent = "No result yet; check the log.";
+  } catch { msg.className = "msg err"; msg.textContent = "Couldn't reach p1s-guard."; }
+  finally { $("test").disabled = false; }
 };
 
-const loop = (fn, ms) => { const run = () => fn().catch(() => {}).finally(() => setTimeout(run, ms)); run(); };
+const saved = sessionStorage.getItem("saved");
+if (saved) {
+  sessionStorage.removeItem("saved");
+  toast(saved === "setup" ? "Saved. If the topic is new, subscribe to it in the ntfy app, then press “Send test notification”."
+                          : "Settings saved and p1s-guard restarted.");
+}
+
+const loop = (fn, ms) => { const run = () => (restarting ? Promise.resolve() : fn()).catch(() => {}).finally(() => setTimeout(run, ms)); run(); };
 loop(status, 2000);
 loop(logs, 3000);
 loop(frames, 15000);
 loop(discover, 5000);
-loadSettings();
+loadSettings().catch(() => { $("savemsg").className = "msg err"; $("savemsg").textContent = "Couldn't load settings. Reload the page to try again."; });
 </script>
 </body>
 </html>
