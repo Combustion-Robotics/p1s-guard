@@ -22,6 +22,7 @@ from PIL import Image
 from . import config as C
 from .camera import Camera, grab_frame
 from .detectors import ObicoModel, ObicoRule, PrintGuardModel, PrintGuardRule, crop
+from .discovery import Discovery
 from .notify import Ntfy
 from .printer import Printer, read_serial
 from . import web
@@ -55,22 +56,33 @@ def save_frame(jpg: bytes, pg: float, ob: float | None, limit: int):
         old.unlink(missing_ok=True)
 
 
-def printer_serial(ip: str) -> str:
-    """Serial from the cache (if it is for this IP), else from the printer (waiting while it is off)."""
+def _cached_serial() -> tuple[str, str]:
+    """(ip, serial) last read from the printer, or ("", "")."""
     cache = C.DATA_DIR / "serial"
     cached = cache.read_text().split() if cache.is_file() else []
-    if len(cached) == 2 and cached[0] == ip:
-        return cached[1]
+    return (cached[0], cached[1]) if len(cached) == 2 else ("", "")
+
+
+def printer_serial(ip: str, check_moved=lambda: None) -> str:
+    """Serial from the cache (if it is for this IP), else from the printer (waiting while it is off).
+
+    check_moved() is called every few seconds while waiting; it may restart the service.
+    """
+    cached_ip, cached = _cached_serial()
+    if cached_ip == ip:
+        return cached
     delay = 15
     while True:
         try:
             serial = read_serial(ip)
             C.DATA_DIR.mkdir(exist_ok=True)
-            cache.write_text(f"{ip} {serial}\n")
+            (C.DATA_DIR / "serial").write_text(f"{ip} {serial}\n")
             return serial
         except OSError as e:
             log.warning("printer %s unreachable (%s); retrying in %d s", ip, e, delay)
-            time.sleep(delay)
+            for _ in range(delay // 5):
+                check_moved()
+                time.sleep(5)
             delay = min(delay * 2, 300)
 
 
@@ -120,12 +132,28 @@ def run(cfg, logbuf=None, config_path=None, restart=None):
     def send_test():
         alert("p1s-guard test", "Test from the web UI. If you see a camera snapshot, alerts work.", jpg=camera.latest(), priority="default", tags="white_check_mark")
 
+    # Follow the printer when DHCP gives it a new IP: it announces its serial and IP over SSDP.
+    discovery = Discovery()
+    discovery.start()
+    known_serial = p["serial"] or _cached_serial()[1]
+
+    def follow_printer():
+        """If our printer is announcing itself at a different IP, switch to it (saves config, restarts)."""
+        new_ip = discovery.find(known_serial) if known_serial and config_path and restart else None
+        if not new_ip or new_ip == p["ip"]:
+            return
+        log.warning("printer %s moved from %s to %s; switching to the new IP", known_serial, p["ip"], new_ip)
+        C.apply_update(config_path, {"printer": {"ip": new_ip}})
+        alert("Printer IP changed", f"Printer moved from {p['ip']} to {new_ip}. p1s-guard switched to the new IP automatically. "
+              "A DHCP reservation in your router stops this happening.", priority="low", tags="arrows_counterclockwise")
+        restart()
+
     rearm_requested = threading.Event()
     # Web UI before the serial lookup, which waits for the printer: a wrong IP must stay fixable.
     if w["enabled"]:
-        web.start(w["bind"], w["port"], shared, camera, logbuf or web.LogBuffer(), C.DATA_DIR / "frames", send_test, rearm_requested.set, config_path, restart)
+        web.start(w["bind"], w["port"], shared, camera, logbuf or web.LogBuffer(), C.DATA_DIR / "frames", send_test, rearm_requested.set, config_path, restart, discovery)
 
-    serial = p["serial"] or printer_serial(p["ip"])
+    serial = p["serial"] or printer_serial(p["ip"], follow_printer)
     log.info("printer %s serial %s", p["ip"], serial)
     shared.update(serial=serial)
     printer = Printer(p["ip"], p["access_code"], serial)
@@ -179,6 +207,10 @@ def run(cfg, logbuf=None, config_path=None, restart=None):
             # levelling, the purge line and paused/parked states.
             scoring = in_print and st["gcode_state"] == "RUNNING" and st["layer"] >= 1
         else:
+            # Neither status nor camera for a minute: maybe DHCP moved the printer.
+            camera_silent = now - (camera.last_frame_at or started)
+            if camera_silent > 60 and now - max(status_seen_at, started) > 60:
+                follow_printer()
             if not fallback and now - max(status_seen_at, started) > STATUS_GRACE_S:
                 log.warning("no printer status for %ds; detecting continuously until it returns", STATUS_GRACE_S)
                 fallback = True

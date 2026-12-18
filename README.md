@@ -15,6 +15,9 @@ X1 printers are not supported (their camera is RTSP).
 ## How it works
 
 - **Camera**: the printer's LAN stream (TLS, port 6000, LAN access code), ~0.8 fps at 1280x720 on a P1S.
+- **Printer IP changes**: if the printer goes silent for a minute and announces its serial
+  (SSDP, UDP 2021) from a new IP, p1s-guard saves the new IP, restarts on it and sends a
+  low-priority notification. A DHCP reservation in your router is still the better fix.
 - **Printer state**: read-only local MQTT (port 8883). This works in normal cloud mode;
   the firmware only blocks *commands*. Frames are scored only while the printer is
   `RUNNING` on layer 1 or higher, so homing, bed levelling and the purge line are skipped.

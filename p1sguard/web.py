@@ -82,10 +82,11 @@ def list_frames(frames_dir: Path, limit: int = 60) -> list[dict]:
 
 
 def start(bind: str, port: int, shared: Shared, camera, logbuf: LogBuffer, frames_dir: Path, send_test, rearm,
-          config_path: Path, restart):
+          config_path: Path, restart, discovery: Discovery | None = None):
     """camera may be None (setup mode). restart() is called after settings are saved."""
-    discovery = Discovery()
-    discovery.start()
+    if discovery is None:
+        discovery = Discovery()
+        discovery.start()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):  # keep the journal clean

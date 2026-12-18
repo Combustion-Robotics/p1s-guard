@@ -61,3 +61,10 @@ class Discovery(threading.Thread):
         cutoff = time.time() - 600
         with self._lock:
             return sorted((p for p in self._found.values() if p["seen"] > cutoff), key=lambda p: p["ip"])
+
+    def find(self, serial: str, max_age: float = 120) -> str | None:
+        """Current IP of the printer with this serial, if it announced itself recently."""
+        cutoff = time.time() - max_age
+        with self._lock:
+            p = self._found.get(serial)
+            return p["ip"] if p and p["seen"] > cutoff else None
